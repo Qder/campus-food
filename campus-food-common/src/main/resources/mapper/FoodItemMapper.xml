@@ -74,10 +74,11 @@
           AND m.audit_status = 1
           AND m.status = 1
         <if test="categoryId != null">
-            AND f.category_id = #{categoryId}
+            AND (f.category_id = #{categoryId}
+                 OR f.category_id IN (SELECT id FROM food_category WHERE parent_id = #{categoryId}))
         </if>
         <if test="campusArea != null and campusArea != ''">
-            AND m.campus_area = #{campusArea}
+            AND m.campus_area LIKE CONCAT(#{campusArea}, '%')
         </if>
         <if test="keyword != null and keyword != ''">
             AND f.name LIKE CONCAT('%', #{keyword}, '%')

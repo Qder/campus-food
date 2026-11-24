@@ -8,7 +8,7 @@ INSERT IGNORE INTO food_category (id, parent_id, name, sort_no, status) VALUES
 (4, 1, '盖浇饭', 1, 1);
 
 INSERT INTO merchant (id, owner_user_id, shop_name, campus_area, address, contact_phone, audit_status, status, deleted)
-VALUES (1, 1, '一食堂窗口A', '东区食堂', '东区一食堂一层', '13800000000', 1, 1, 0)
+VALUES (1, 1, '一食堂窗口A', '东区', '东区一食堂一层', '13800000000', 1, 1, 0)
 ON DUPLICATE KEY UPDATE
   shop_name = VALUES(shop_name),
   campus_area = VALUES(campus_area),
