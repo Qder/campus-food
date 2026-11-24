@@ -34,3 +34,12 @@ build/
 
 ### Cursor AI 本地配置（skills 属于个人工作流，不入库）###
 .cursor/skills/
+
+### 与项目无关的杂项 ###
+package-lock.json
+*.http
+*.json
+.screenshots/
+*.lnk
+Thumbs.db
+desktop.ini

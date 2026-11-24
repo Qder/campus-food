@@ -2,12 +2,15 @@ package com.campus.food.campusfood.service.impl;
 
 import com.campus.food.campusfood.common.UserContext;
 import com.campus.food.campusfood.entity.FoodCategory;
+import com.campus.food.campusfood.entity.RecommendSlot;
 import com.campus.food.campusfood.exception.BizException;
 import com.campus.food.campusfood.mapper.FoodCategoryMapper;
 import com.campus.food.campusfood.mapper.FoodItemMapper;
+import com.campus.food.campusfood.mapper.RecommendSlotMapper;
 import com.campus.food.campusfood.service.FoodService;
 import com.campus.food.campusfood.service.recommend.RecommendService;
 import com.campus.food.campusfood.service.recommend.RecommendSignals;
+import com.campus.food.campusfood.vo.BannerVO;
 import com.campus.food.campusfood.vo.FoodCategoryVO;
 import com.campus.food.campusfood.vo.FoodItemVO;
 import com.campus.food.campusfood.vo.FoodRecommendVO;
@@ -23,6 +26,7 @@ import java.util.List;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.time.LocalDateTime;
 
 /**
  * 美食浏览与推荐实现。
@@ -55,6 +59,9 @@ public class FoodServiceImpl implements FoodService {
 
     @Autowired
     private FoodCategoryMapper foodCategoryMapper;
+
+    @Autowired
+    private RecommendSlotMapper recommendSlotMapper;
 
     @Autowired
     private FoodItemMapper foodItemMapper;
@@ -105,6 +112,25 @@ public class FoodServiceImpl implements FoodService {
         }
         sortTree(roots);
         return roots;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public List<BannerVO> listBanners() {
+        List<RecommendSlot> slots = recommendSlotMapper.selectActiveBySlotCode("HOME_BANNER", LocalDateTime.now());
+        List<BannerVO> list = new ArrayList<>();
+        for (RecommendSlot slot : slots) {
+            BannerVO vo = new BannerVO();
+            vo.setId(slot.getId());
+            vo.setTitle(slot.getTitle());
+            vo.setImageUrl(slot.getImageUrl());
+            vo.setLinkType(slot.getTargetType());
+            vo.setLinkId(slot.getTargetId());
+            vo.setLinkUrl(slot.getLinkUrl());
+            vo.setSortNo(slot.getSortNo());
+            list.add(vo);
+        }
+        return list;
     }
 
     /**

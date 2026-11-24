@@ -36,6 +36,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         "/auth/register",
                         "/auth/login",
                         "/auth/code",
+                        "/auth/oauth/**",
                         "/user/ping",
                         "/user/notices",
                         "/food/ping",

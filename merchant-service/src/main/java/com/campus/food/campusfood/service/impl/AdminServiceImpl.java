@@ -1,23 +1,30 @@
 package com.campus.food.campusfood.service.impl;
 
 import com.campus.food.campusfood.common.UserContext;
+import com.campus.food.campusfood.dto.ContentAuditUpdateDTO;
 import com.campus.food.campusfood.dto.MerchantCreateDTO;
 import com.campus.food.campusfood.dto.MerchantQueryDTO;
 import com.campus.food.campusfood.dto.MerchantRejectDTO;
 import com.campus.food.campusfood.dto.NoticeDTO;
 import com.campus.food.campusfood.dto.UserListQueryDTO;
 import com.campus.food.campusfood.dto.UserStatusUpdateDTO;
+import com.campus.food.campusfood.entity.ContentAudit;
 import com.campus.food.campusfood.entity.Merchant;
 import com.campus.food.campusfood.entity.PlatformNotice;
+import com.campus.food.campusfood.entity.StatDaily;
 import com.campus.food.campusfood.enums.MerchantAuditStatus;
 import com.campus.food.campusfood.exception.BizException;
 import com.campus.food.campusfood.feign.UserFeignClient;
 import com.campus.food.campusfood.feign.UserInfo;
+import com.campus.food.campusfood.mapper.ContentAuditMapper;
 import com.campus.food.campusfood.mapper.MerchantMapper;
 import com.campus.food.campusfood.mapper.PlatformNoticeMapper;
+import com.campus.food.campusfood.mapper.StatsMapper;
 import com.campus.food.campusfood.service.AdminService;
+import com.campus.food.campusfood.vo.ContentAuditVO;
 import com.campus.food.campusfood.vo.NoticeVO;
 import com.campus.food.campusfood.vo.PageVO;
+import com.campus.food.campusfood.vo.StatsOverviewVO;
 import com.campus.food.campusfood.vo.UserListVO;
 import com.campus.food.campusfood.vo.UserStatusUpdateVO;
 
@@ -25,10 +32,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 管理员店铺审核、用户与公告实现。通过或代建时把店主角色升为商家。
@@ -55,6 +67,17 @@ public class AdminServiceImpl implements AdminService {
     private static final int NOTICE_DRAFT = 0;
     /** 公告状态：已发布 */
     private static final int NOTICE_PUBLISHED = 1;
+    /** 内容审核：通过 */
+    private static final int AUDIT_PASS = 1;
+    /** 内容审核：不通过 */
+    private static final int AUDIT_REJECT = 2;
+    /** 审核意见最大长度 */
+    private static final int AUDIT_REASON_MAX_LEN = 512;
+    /** 合法的内容类型 */
+    private static final Set<String> CONTENT_TYPES =
+            Set.of("REVIEW", "REPLY", "FEED", "MERCHANT_INFO", "IMAGE");
+    /** 日统计导出最大跨度（天） */
+    private static final int EXPORT_MAX_DAYS = 366;
 
     @Autowired
     private MerchantMapper merchantMapper;
@@ -64,6 +87,12 @@ public class AdminServiceImpl implements AdminService {
 
     @Autowired
     private PlatformNoticeMapper platformNoticeMapper;
+
+    @Autowired
+    private ContentAuditMapper contentAuditMapper;
+
+    @Autowired
+    private StatsMapper statsMapper;
 
     /** {@inheritDoc} */
     @Override
@@ -346,6 +375,152 @@ public class AdminServiceImpl implements AdminService {
         vo.setPublishStatus(notice.getPublishStatus());
         vo.setPublishedAt(notice.getPublishedAt());
         vo.setCreatedAt(notice.getCreatedAt());
+        return vo;
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>只维护审核工单本身，不联动下架业务内容；课设范围内由管理员人工判断。
+     */
+    @Override
+    public PageVO<ContentAuditVO> listContents(String contentType, Integer auditStatus, Integer page, Integer size) {
+        String type = contentType == null ? null : contentType.trim().toUpperCase();
+        if (type != null && type.isEmpty()) {
+            type = null;
+        }
+        if (type != null && !CONTENT_TYPES.contains(type)) {
+            throw new BizException("内容类型不合法");
+        }
+        if (auditStatus != null && auditStatus != 0 && auditStatus != AUDIT_PASS && auditStatus != AUDIT_REJECT) {
+            throw new BizException("审核状态不合法：0 待审，1 通过，2 不通过");
+        }
+        int p = page == null || page < 1 ? DEFAULT_PAGE : page;
+        int s = size == null || size < 1 ? DEFAULT_SIZE : Math.min(size, MAX_SIZE);
+
+        int total = contentAuditMapper.countByFilter(type, auditStatus);
+        List<ContentAuditVO> list = new ArrayList<>();
+        if (total > 0) {
+            List<ContentAudit> rows = contentAuditMapper.selectPageByFilter(type, auditStatus, (p - 1) * s, s);
+            if (rows != null) {
+                for (ContentAudit row : rows) {
+                    list.add(toContentAuditVo(row));
+                }
+            }
+        }
+        PageVO<ContentAuditVO> vo = new PageVO<>();
+        vo.setTotal(total);
+        vo.setPage(p);
+        vo.setSize(s);
+        vo.setList(list);
+        return vo;
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>允许改判：重复审核覆盖结论并刷新审核人与时间。
+     */
+    @Override
+    public ContentAuditVO auditContent(Long id, ContentAuditUpdateDTO dto) {
+        if (id == null) {
+            throw new BizException("审核单 ID 不能为空");
+        }
+        ContentAudit existing = contentAuditMapper.selectById(id);
+        if (existing == null) {
+            throw new BizException("审核记录不存在");
+        }
+        if (dto == null || dto.getAuditStatus() == null) {
+            throw new BizException("审核状态不能为空");
+        }
+        int status = dto.getAuditStatus();
+        if (status != AUDIT_PASS && status != AUDIT_REJECT) {
+            throw new BizException("审核状态不合法：1 通过，2 不通过");
+        }
+        String reason = dto.getReason() == null ? null : dto.getReason().trim();
+        if (reason != null && reason.isEmpty()) {
+            reason = null;
+        }
+        if (status == AUDIT_REJECT && reason == null) {
+            throw new BizException("不通过原因不能为空");
+        }
+        if (reason != null && reason.length() > AUDIT_REASON_MAX_LEN) {
+            throw new BizException("审核意见长度不能超过 " + AUDIT_REASON_MAX_LEN + " 字");
+        }
+        Long auditorId = requireAdminUserId();
+
+        int rows = contentAuditMapper.updateAudit(id, status, auditorId, reason, LocalDateTime.now());
+        if (rows <= 0) {
+            throw new BizException("审核失败");
+        }
+        return toContentAuditVo(contentAuditMapper.selectById(id));
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public StatsOverviewVO statsOverview() {
+        return statsMapper.selectOverview();
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>导出 {@code stat_daily} 现有数据；范围内无记录时只有表头。
+     */
+    @Override
+    public byte[] exportDailyStats(String from, String to) {
+        LocalDate start = parseDate(from, "from");
+        LocalDate end = parseDate(to, "to");
+        if (start.isAfter(end)) {
+            throw new BizException("开始日期不能晚于结束日期");
+        }
+        if (ChronoUnit.DAYS.between(start, end) + 1 > EXPORT_MAX_DAYS) {
+            throw new BizException("导出范围不能超过 " + EXPORT_MAX_DAYS + " 天");
+        }
+        List<StatDaily> rows = statsMapper.selectDaily(start, end);
+        StringBuilder csv = new StringBuilder();
+        csv.append("stat_date,user_total,user_new,dau,order_cnt,gmv,review_cnt,merchant_active\n");
+        if (rows != null) {
+            for (StatDaily row : rows) {
+                csv.append(row.getStatDate()).append(',')
+                        .append(row.getUserTotal()).append(',')
+                        .append(row.getUserNew()).append(',')
+                        .append(row.getDau()).append(',')
+                        .append(row.getOrderCnt()).append(',')
+                        .append(row.getGmv()).append(',')
+                        .append(row.getReviewCnt()).append(',')
+                        .append(row.getMerchantActive()).append('\n');
+            }
+        }
+        return csv.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    /** 解析 yyyy-MM-dd 日期，缺失或格式错误统一报 400。 */
+    private LocalDate parseDate(String value, String name) {
+        if (value == null || value.trim().isEmpty()) {
+            throw new BizException(name + " 不能为空");
+        }
+        try {
+            return LocalDate.parse(value.trim());
+        } catch (DateTimeParseException e) {
+            throw new BizException("日期格式应为 yyyy-MM-dd");
+        }
+    }
+
+    /** 审核工单实体转展示 VO，status 对外叫 auditStatus。 */
+    private ContentAuditVO toContentAuditVo(ContentAudit row) {
+        ContentAuditVO vo = new ContentAuditVO();
+        vo.setId(row.getId());
+        vo.setContentType(row.getContentType());
+        vo.setContentId(row.getContentId());
+        vo.setSubmitUid(row.getSubmitUid());
+        vo.setTitle(row.getTitle());
+        vo.setSnapshot(row.getSnapshot());
+        vo.setAuditStatus(row.getStatus());
+        vo.setAuditorId(row.getAuditorId());
+        vo.setAuditRemark(row.getAuditRemark());
+        vo.setAuditedAt(row.getAuditedAt());
+        vo.setCreatedAt(row.getCreatedAt());
         return vo;
     }
 }

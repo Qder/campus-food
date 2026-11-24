@@ -50,6 +50,16 @@ public class FoodController {
     }
 
     /**
+     * 首页轮播，无需登录。只返回启用中且处于生效时间窗内的推荐位，按排序号升序。
+     *
+     * @return 轮播列表；无数据返回空数组
+     */
+    @GetMapping("/banners")
+    public List<BannerVO> banners() {
+        return foodService.listBanners();
+    }
+
+    /**
      * 按分类或区域翻页查看美食，无需登录。
      *
      * @param categoryId 分类 ID，可选

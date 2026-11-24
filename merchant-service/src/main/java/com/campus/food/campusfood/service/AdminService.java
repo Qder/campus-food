@@ -2,14 +2,17 @@ package com.campus.food.campusfood.service;
 
 import java.util.List;
 
+import com.campus.food.campusfood.dto.ContentAuditUpdateDTO;
 import com.campus.food.campusfood.dto.MerchantCreateDTO;
 import com.campus.food.campusfood.dto.MerchantRejectDTO;
 import com.campus.food.campusfood.dto.NoticeDTO;
 import com.campus.food.campusfood.dto.UserListQueryDTO;
 import com.campus.food.campusfood.dto.UserStatusUpdateDTO;
 import com.campus.food.campusfood.entity.Merchant;
+import com.campus.food.campusfood.vo.ContentAuditVO;
 import com.campus.food.campusfood.vo.NoticeVO;
 import com.campus.food.campusfood.vo.PageVO;
+import com.campus.food.campusfood.vo.StatsOverviewVO;
 import com.campus.food.campusfood.vo.UserListVO;
 
 /**
@@ -78,4 +81,44 @@ public interface AdminService {
     NoticeVO createNotice(NoticeDTO noticeDTO);
 
     List<NoticeVO> listNotices(Integer publishStatus);
+
+    /**
+     * 内容审核工单分页列表。contentType、auditStatus 均可省略。
+     *
+     * @param contentType REVIEW/REPLY/FEED/MERCHANT_INFO/IMAGE，可为 null
+     * @param auditStatus 0 待审 / 1 通过 / 2 不通过，可为 null
+     * @param page        页码，可为 null，默认 1
+     * @param size        每页条数，可为 null，默认 10，最大 50
+     * @return 分页结果，按提交时间倒序
+     * @throws com.campus.food.campusfood.exception.BizException 类型或状态不合法时
+     */
+    PageVO<ContentAuditVO> listContents(String contentType, Integer auditStatus, Integer page, Integer size);
+
+    /**
+     * 写入内容审核结论。通过可不填意见，不通过必须填原因。
+     *
+     * @param id  审核单 ID，不能为空
+     * @param dto 目标状态与原因
+     * @return 更新后的审核工单
+     * @throws com.campus.food.campusfood.exception.BizException 工单不存在、状态不合法、
+     *                                                           不通过原因为空或超长、未登录时
+     */
+    ContentAuditVO auditContent(Long id, ContentAuditUpdateDTO dto);
+
+    /**
+     * 平台数据总览：用户数、商家数、订单数、已支付实付总额。
+     *
+     * @return 总览数据
+     */
+    StatsOverviewVO statsOverview();
+
+    /**
+     * 导出平台日统计 CSV。
+     *
+     * @param from 开始日期，yyyy-MM-dd
+     * @param to   结束日期，yyyy-MM-dd，不早于 from，跨度不超过 366 天
+     * @return UTF-8 编码的 CSV 字节，含表头
+     * @throws com.campus.food.campusfood.exception.BizException 日期缺失、格式错误或范围不合法时
+     */
+    byte[] exportDailyStats(String from, String to);
 }

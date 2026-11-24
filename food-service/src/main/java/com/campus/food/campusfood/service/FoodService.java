@@ -1,5 +1,6 @@
 package com.campus.food.campusfood.service;
 
+import com.campus.food.campusfood.vo.BannerVO;
 import com.campus.food.campusfood.vo.FoodCategoryVO;
 import com.campus.food.campusfood.vo.FoodItemVO;
 import com.campus.food.campusfood.vo.FoodRecommendVO;
@@ -21,6 +22,13 @@ public interface FoodService {
      * @return 分类树根节点列表
      */
     List<FoodCategoryVO> listCategories();
+
+    /**
+     * 首页轮播：启用中且处于生效时间窗内的 HOME_BANNER 推荐位，按排序号升序。
+     *
+     * @return 轮播列表；无数据返回空列表
+     */
+    List<BannerVO> listBanners();
 
     /**
      * 上架美食分页，可按分类、区域、关键词筛选。
