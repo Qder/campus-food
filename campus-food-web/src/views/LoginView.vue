@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { nextTick, reactive, ref, watch } from 'vue';
+import OAuthLogin from '@/components/OAuthLogin.vue';
+import { nextTick, onUnmounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus';
 import { Check, Lock, Message, Phone, User } from '@element-plus/icons-vue';
-import { login as loginApi, register as registerApi } from '@/api/auth';
+import { login as loginApi, register as registerApi, sendRegistrationCode } from '@/api/auth';
 import { errText } from '@/api/http';
 import { useAuthStore } from '@/stores/auth';
 import { homeForRole } from '@/lib/session';
@@ -24,6 +25,7 @@ const registerForm = reactive({
   email: '',
   password: '',
   confirm: '',
+  code: '',
 });
 
 const loginRules: FormRules = {
@@ -31,7 +33,36 @@ const loginRules: FormRules = {
   password: [{ required: true, message: '请输入密码', trigger: 'blur' }],
 };
 
+const sendingCode = ref(false);
+const resendSeconds = ref(0);
+let resendTimer: ReturnType<typeof setInterval>;
+onUnmounted(() => clearInterval(resendTimer));
+
+async function requestCode() {
+  if (sendingCode.value || resendSeconds.value > 0) return;
+  const valid = await registerFormRef.value?.validateField(['phone', 'email']).catch(() => false);
+  if (!valid) return;
+  sendingCode.value = true;
+  try {
+    const phone = registerForm.phone.trim();
+    const { resendAfter, demo } = await sendRegistrationCode(phone || registerForm.email.trim(), phone ? 'PHONE' : 'EMAIL');
+    resendSeconds.value = resendAfter;
+    resendTimer = setInterval(() => {
+      if (--resendSeconds.value <= 0) clearInterval(resendTimer);
+    }, 1000);
+    ElMessage.success(demo ? '演示验证码请查看模拟服务器终端' : phone ? '验证码已提交发送，请查看手机短信' : '验证码已提交发送，请查看邮箱');
+  } catch (error) {
+    ElMessage.error(errText(error));
+  } finally {
+    sendingCode.value = false;
+  }
+}
+
 const registerRules: FormRules = {
+  code: [
+    { required: true, message: '请输入验证码', trigger: 'blur' },
+    { pattern: /^\d{6}$/, message: '验证码应为 6 位数字', trigger: 'blur' },
+  ],
   nickname: [
     { required: true, message: '请输入昵称', trigger: 'blur' },
     { min: 2, max: 20, message: '昵称 2-20 个字', trigger: 'blur' },
@@ -54,7 +85,7 @@ const registerRules: FormRules = {
     {
       validator: (_rule, value, callback) => {
         const phone = String(value ?? '').trim();
-        if (phone && !/^1\d{10}$/.test(phone)) callback(new Error('手机号格式不正确'));
+        if (phone && !/^1[3-9]\d{9}$/.test(phone)) callback(new Error('手机号格式不正确'));
         else if (!phone && !registerForm.email.trim()) callback(new Error('手机号和邮箱至少填一个'));
         else callback();
       },
@@ -116,11 +147,13 @@ async function submitRegister() {
   submitting.value = true;
   try {
     await registerApi({
+      code: registerForm.code.trim(),
       nickname: registerForm.nickname.trim(),
       phone: registerForm.phone.trim() || undefined,
       email: registerForm.email.trim() || undefined,
       password: registerForm.password,
     });
+    registerForm.code = '';
     ElMessage.success('注册成功，请用刚才的账号登录');
     loginForm.username = registerForm.phone.trim() || registerForm.email.trim();
     mode.value = 'login';
@@ -179,6 +212,7 @@ function switchMode(next: 'login' | 'register') {
           <p>{{ mode === 'login' ? '登录后继续你的觅食之旅' : '注册后就是一个学生账号，开吃吧' }}</p>
         </div>
 
+        <OAuthLogin v-if="mode === 'login'" />
         <div class="auth-switch">
           <button type="button" :class="{ 'is-active': mode === 'login' }" @click="switchMode('login')">
             登录
@@ -254,6 +288,15 @@ function switchMode(next: 'login' | 'register') {
               placeholder="选填，可用于登录"
               :prefix-icon="Message"
             />
+          </el-form-item>
+          <el-form-item label="验证码" prop="code">
+            <el-input v-model.trim="registerForm.code" placeholder="6 位验证码" maxlength="6" inputmode="numeric" autocomplete="one-time-code">
+              <template #append>
+                <el-button :loading="sendingCode" :disabled="resendSeconds > 0" @click="requestCode">
+                  {{ resendSeconds > 0 ? resendSeconds + ' 秒后重试' : '获取验证码' }}
+                </el-button>
+              </template>
+            </el-input>
           </el-form-item>
           <el-form-item label="密码" prop="password">
             <el-input

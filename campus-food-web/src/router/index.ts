@@ -46,6 +46,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '我的订单', requiresAuth: true },
       },
       {
+        path: 'cart',
+        name: 'cart',
+        component: () => import('@/views/CartView.vue'),
+        meta: { title: '购物车', requiresAuth: true },
+      },
+      {
         path: 'orders/:id',
         name: 'order-detail',
         component: () => import('@/views/OrderDetailView.vue'),
@@ -57,6 +63,13 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/ProfileView.vue'),
         meta: { title: '个人中心', requiresAuth: true },
       },
+      {
+        path: 'inbox',
+        name: 'inbox',
+        component: () => import('@/views/InboxView.vue'),
+        meta: { title: '消息中心', requiresAuth: true },
+      },
+      { path: 'people/:id', component: () => import('@/views/PublicProfileView.vue'), meta: { title: '同学资料', requiresAuth: true } },
       {
         path: 'friends',
         name: 'friends',
@@ -105,6 +118,7 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/merchant/MerchantFoodsView.vue'),
         meta: { title: '菜品管理', requiresAuth: true, roles: [2] },
       },
+      { path: 'merchant/campaigns', component: () => import('@/views/merchant/CampaignsView.vue'), meta: { title: '营销活动', requiresAuth: true, roles: [2] } },
       {
         path: 'merchant/orders',
         name: 'merchant-orders',
@@ -131,7 +145,7 @@ const routes: RouteRecordRaw[] = [
         path: 'admin/more',
         name: 'admin-more',
         component: () => import('@/views/admin/AdminMoreView.vue'),
-        meta: { title: '待接入功能', requiresAuth: true, roles: [3] },
+        meta: { title: '平台运营', requiresAuth: true, roles: [3] },
       },
     ],
   },

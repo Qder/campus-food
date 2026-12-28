@@ -25,7 +25,7 @@ const timeline = computed(() => {
     time: string;
     type: 'primary' | 'success' | 'warning' | 'info' | 'danger';
   }[] = [
-    { label: '提交订单（模拟支付）', time: formatDateTime(value.createdAt), type: 'primary' },
+    { label: '提交订单', time: formatDateTime(value.createdAt), type: 'primary' },
   ];
   if (value.paidAt) events.push({ label: '支付成功', time: formatDateTime(value.paidAt), type: 'success' });
   if (value.acceptedAt) events.push({ label: '商家已接单', time: formatDateTime(value.acceptedAt), type: 'success' });
@@ -61,7 +61,7 @@ const timeline = computed(() => {
             <h2>订单 {{ order.orderNo }}</h2>
             <p>下单时间 {{ formatDateTime(order.createdAt) }}</p>
           </div>
-          <StatusTag kind="order" :value="order.status" />
+          <StatusTag kind="order" :value="order.status" user-view />
         </div>
 
         <el-alert
@@ -86,7 +86,7 @@ const timeline = computed(() => {
             {{ order.remark || '无' }}
           </el-descriptions-item>
           <el-descriptions-item label="订单状态" :span="2">
-            <StatusTag kind="order" :value="order.status" />
+            <StatusTag kind="order" :value="order.status" user-view />
           </el-descriptions-item>
         </el-descriptions>
 
@@ -104,7 +104,7 @@ const timeline = computed(() => {
           </el-table>
 
           <div class="order-total">
-            <span>商品合计 {{ money(order.totalAmount) }} · 实付</span>
+            <span>商品合计 {{ money(order.totalAmount) }}<template v-if="order.totalAmount > order.payAmount"> · 已减 {{ money(order.totalAmount - order.payAmount) }}</template> · 实付</span>
             <strong>{{ money(order.payAmount) }}</strong>
           </div>
         </div>
@@ -123,13 +123,6 @@ const timeline = computed(() => {
             {{ event.label }}
           </el-timeline-item>
         </el-timeline>
-        <el-alert
-          type="info"
-          :closable="false"
-          show-icon
-          title="订单由商家在商家端处理"
-          description="接单、完成等状态变化会同步显示在这条时间线上。"
-        />
       </aside>
     </div>
   </div>

@@ -51,6 +51,7 @@ public interface FoodItemMapper {
      */
     int countOnShelf(@Param("categoryId") Integer categoryId,
                      @Param("campusArea") String campusArea,
+                     @Param("merchantId") Long merchantId,
                      @Param("keyword") String keyword);
 
     /**
@@ -65,7 +66,8 @@ public interface FoodItemMapper {
      */
     List<FoodItemVO> selectOnShelf(@Param("categoryId") Integer categoryId,
                                   @Param("campusArea") String campusArea,
-                                  @Param("keyword") String keyword,
+                                  @Param("merchantId") Long merchantId,
+                     @Param("keyword") String keyword,
                                   @Param("offset") int offset,
                                   @Param("size") int size);
 
@@ -110,18 +112,6 @@ public interface FoodItemMapper {
      */
     int logicalDeleteById(@Param("id") Long id);
 
-
-    /**
-     * 按商户ID查询美食。
-     *
-     * @param merchantId 商户ID
-     * @param offset     起始偏移量
-     * @param size       每页条数
-     * @return 美食列表；无数据返回空列表
-     */
-    List<FoodItem> selectByMerchantId(@Param("merchantId") Long merchantId,
-                                      @Param("offset") int offset,
-                                      @Param("size") int size);
 
     /**
      * 统计店主名下菜品数（未逻辑删除）。

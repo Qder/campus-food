@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { computed, ref, watch, type Component as VueComponent } from 'vue';
+import { computed, onBeforeUnmount, onMounted, onUnmounted, ref, watch, type Component as VueComponent } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import {
   ArrowDown,
+  Bell,
   Bowl,
   Calendar,
   ChatDotRound,
-  DataAnalysis,
   House,
   List,
   MagicStick,
@@ -15,12 +15,17 @@ import {
   Menu,
   Search,
   Shop,
+  ShoppingCart,
   SwitchButton,
   Tickets,
   User,
 } from '@element-plus/icons-vue';
+import { getInboxUnreadCount } from '@/api/user';
+import { listOrders } from '@/api/order';
 import { ROLE, ROLE_LABEL, homeForRole } from '@/lib/session';
 import { useAuthStore } from '@/stores/auth';
+import { useCartStore } from '@/stores/cart';
+import { getUnreadCount } from '@/api/social';
 
 interface NavItem {
   to: string;
@@ -47,7 +52,9 @@ const DISCOVER: NavSection = {
 const PERSONAL: NavSection = {
   title: '我的',
   items: [
+    { to: '/cart', label: '购物车', icon: ShoppingCart },
     { to: '/orders', label: '我的订单', icon: List },
+    { to: '/inbox', label: '消息中心', icon: Bell },
     { to: '/friends', label: '好友与聊天', icon: ChatDotRound },
     { to: '/me', label: '个人中心', icon: User },
   ],
@@ -58,6 +65,7 @@ const MERCHANT_NAV: NavSection = {
   items: [
     { to: '/merchant', label: '我的店铺', icon: Shop, end: true },
     { to: '/merchant/foods', label: '菜品管理', icon: Bowl },
+    { to: '/merchant/campaigns', label: '营销活动', icon: Tickets },
     { to: '/merchant/orders', label: '店铺订单', icon: Tickets },
   ],
 };
@@ -72,14 +80,16 @@ const ADMIN_NAV: NavSection = {
   items: [
     { to: '/admin/merchants', label: '商家审核', icon: Management },
     { to: '/admin/users', label: '用户管理', icon: User },
-    { to: '/admin/more', label: '待接入功能', icon: MagicStick },
+    { to: '/admin/more', label: '平台运营', icon: MagicStick },
   ],
 };
 
 const TITLES: [string, string][] = [
   ['/search', '搜索美食'],
   ['/food', '美食详情'],
+  ['/cart', '购物车'],
   ['/orders', '我的订单'],
+  ['/inbox', '消息中心'],
   ['/friends', '好友与聊天'],
   ['/chat', '聊天'],
   ['/meals', '拼单约饭'],
@@ -102,11 +112,62 @@ function currentTitle(pathname: string): string {
 }
 
 const auth = useAuthStore();
+const cart = useCartStore();
 const router = useRouter();
 const route = useRoute();
 
 const drawerOpen = ref(false);
 const keyword = ref('');
+const unreadCount = ref(0);
+let inboxTimer: number | undefined;
+
+const avatarFailed = ref(false);
+
+watch(
+  () => auth.user?.avatarUrl,
+  () => {
+    avatarFailed.value = false;
+  },
+);
+
+/* 好友与聊天未读角标：登录后每 25 秒刷新，进入会话后由事件立即刷新 */
+const unread = ref(0);
+let unreadTimer: number | undefined;
+
+async function refreshUnread() {
+  if (!auth.user) {
+    unread.value = 0;
+    return;
+  }
+  try {
+    unread.value = await getUnreadCount();
+  } catch {
+    /* 未读角标失败不打扰用户 */
+  }
+}
+
+watch(
+  () => auth.user?.id,
+  (userId) => {
+    if (unreadTimer) {
+      window.clearInterval(unreadTimer);
+      unreadTimer = undefined;
+    }
+    if (userId == null) {
+      unread.value = 0;
+      return;
+    }
+    void refreshUnread();
+    unreadTimer = window.setInterval(() => void refreshUnread(), 25000);
+  },
+  { immediate: true },
+);
+
+onMounted(() => window.addEventListener('campus:chat-read', refreshUnread));
+onUnmounted(() => {
+  window.removeEventListener('campus:chat-read', refreshUnread);
+  if (unreadTimer) window.clearInterval(unreadTimer);
+});
 
 const navSections = computed<NavSection[]>(() => {
   const sections: NavSection[] = [DISCOVER];
@@ -128,6 +189,7 @@ watch(
   () => route.fullPath,
   () => {
     drawerOpen.value = false;
+    void loadOngoingOrderCount();
   },
 );
 
@@ -148,6 +210,71 @@ function handleSearch() {
   const value = keyword.value.trim();
   router.push({ name: 'search', query: value ? { keyword: value } : {} });
 }
+
+async function loadUnreadCount() {
+  if (!auth.user) {
+    unreadCount.value = 0;
+    return;
+  }
+  try {
+    unreadCount.value = await getInboxUnreadCount();
+  } catch {
+    // 顶栏未读数失败不打断页面
+  }
+}
+
+watch(
+  () => auth.user?.id,
+  () => {
+    void loadUnreadCount();
+  },
+  { immediate: true },
+);
+
+onMounted(() => {
+  inboxTimer = window.setInterval(() => void loadUnreadCount(), 30000);
+  window.addEventListener('campus:inbox-read', loadUnreadCount);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('campus:inbox-read', loadUnreadCount);
+  if (inboxTimer) window.clearInterval(inboxTimer);
+  if (ordersTimer) window.clearInterval(ordersTimer);
+});
+
+const ongoingOrderCount = ref(0);
+let ordersTimer: number | undefined;
+
+/** 侧边栏“我的订单”角标：只统计进行中（待接单 + 已接单）的订单。 */
+async function loadOngoingOrderCount() {
+  if (!auth.user) {
+    ongoingOrderCount.value = 0;
+    return;
+  }
+  try {
+    const data = await listOrders({ status: 'ONGOING', page: 1, size: 1 });
+    ongoingOrderCount.value = data.total ?? 0;
+  } catch {
+    // 订单角标失败不打扰页面
+  }
+}
+
+watch(
+  () => auth.user?.id,
+  (userId) => {
+    if (ordersTimer) {
+      window.clearInterval(ordersTimer);
+      ordersTimer = undefined;
+    }
+    if (userId == null) {
+      ongoingOrderCount.value = 0;
+      return;
+    }
+    void loadOngoingOrderCount();
+    ordersTimer = window.setInterval(() => void loadOngoingOrderCount(), 30000);
+  },
+  { immediate: true },
+);
 
 function handleCommand(command: string) {
   if (command === 'logout') {
@@ -185,13 +312,33 @@ function handleCommand(command: string) {
           >
             <el-icon :size="19"><component :is="item.icon" /></el-icon>
             <span>{{ item.label }}</span>
+            <span v-if="item.to === '/cart' && cart.count" class="nav-badge">
+              {{ cart.count > 99 ? '99+' : cart.count }}
+            </span>
+            <span v-if="item.to === '/friends' && unread" class="nav-badge">
+              {{ unread > 99 ? '99+' : unread }}
+            </span>
+            <span v-if="item.to === '/inbox' && unreadCount" class="nav-badge">
+              {{ unreadCount > 99 ? '99+' : unreadCount }}
+            </span>
+            <span v-if="item.to === '/orders' && ongoingOrderCount" class="nav-badge">
+              {{ ongoingOrderCount > 99 ? '99+' : ongoingOrderCount }}
+            </span>
           </router-link>
         </div>
       </nav>
 
       <div class="sidebar__footer">
         <div v-if="auth.user" class="sidebar-user">
-          <span class="avatar-initial" :style="{ width: '38px', height: '38px', fontSize: '15px' }">
+          <img
+            v-if="auth.user.avatarUrl && !avatarFailed"
+            class="avatar-photo"
+            :src="auth.user.avatarUrl"
+            alt=""
+            :style="{ width: '38px', height: '38px' }"
+            @error="avatarFailed = true"
+          />
+          <span v-else class="avatar-initial" :style="{ width: '38px', height: '38px', fontSize: '15px' }">
             {{ initial }}
           </span>
           <div class="sidebar-user__meta">
@@ -231,14 +378,33 @@ function handleCommand(command: string) {
 
         <form class="topbar-search" @submit.prevent="handleSearch">
           <el-icon :size="17"><Search /></el-icon>
-          <input v-model="keyword" placeholder="搜美食、店铺，比如「黄焖鸡」" aria-label="搜索美食" />
+          <input v-model="keyword" placeholder="搜美食、店铺，比如「盖饭」" aria-label="搜索美食" />
           <button type="submit">搜索</button>
         </form>
 
         <div class="topbar__right">
+          <router-link
+            v-if="auth.user"
+            to="/inbox"
+            class="icon-btn topbar-bell"
+            aria-label="消息中心"
+            title="消息中心"
+          >
+            <el-badge :value="unreadCount" :hidden="!unreadCount" :max="99">
+              <el-icon :size="18"><Bell /></el-icon>
+            </el-badge>
+          </router-link>
           <el-dropdown v-if="auth.user" trigger="click" @command="handleCommand">
             <button type="button" class="topbar-user">
-              <span class="avatar-initial" :style="{ width: '30px', height: '30px', fontSize: '13px' }">
+              <img
+                v-if="auth.user.avatarUrl && !avatarFailed"
+                class="avatar-photo"
+                :src="auth.user.avatarUrl"
+                alt=""
+                :style="{ width: '30px', height: '30px' }"
+                @error="avatarFailed = true"
+              />
+              <span v-else class="avatar-initial" :style="{ width: '30px', height: '30px', fontSize: '13px' }">
                 {{ initial }}
               </span>
               <span class="topbar-user__name">{{ auth.user.nickname }}</span>
@@ -282,3 +448,26 @@ function handleCommand(command: string) {
     </div>
   </div>
 </template>
+
+<style scoped>
+.avatar-photo {
+  flex: none;
+  display: block;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--brand-soft);
+}
+
+.nav-badge {
+  margin-left: auto;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 99px;
+  background: var(--brand);
+  color: #fff;
+  font-size: 11px;
+  line-height: 20px;
+  text-align: center;
+  font-weight: 600;
+}
+</style>

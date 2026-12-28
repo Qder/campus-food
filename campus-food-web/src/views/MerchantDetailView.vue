@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { ArrowLeft, Location, Phone, Star } from '@element-plus/icons-vue';
 import { getMerchant } from '@/api/merchant';
-import { addFavorite } from '@/api/user';
+import { listFoods } from '@/api/food';
+import FoodCard from '@/components/FoodCard.vue';
+import { addFavorite, removeFavorite, favoriteStatus } from '@/api/user';
 import { errText } from '@/api/http';
 import { useAuthStore } from '@/stores/auth';
 import { useAsyncData } from '@/lib/useAsyncData';
@@ -23,7 +25,16 @@ const { data: merchant, loading, error, reload } = useAsyncData(
 );
 
 const favoriteBusy = ref(false);
-const favorited = ref(false);
+const { data: favorited, loading: checkingFavorite, error: favoriteError, reload: reloadFavorite } = useAsyncData(
+  () => auth.user ? favoriteStatus(2, merchantId.value) : Promise.resolve(false),
+  [merchantId, () => auth.user?.id],
+);
+const menuPage = ref(1);
+watch(merchantId, () => { menuPage.value = 1; });
+const { data: menu, loading: menuLoading, error: menuError, reload: reloadMenu } = useAsyncData(
+  () => listFoods({ merchantId: merchantId.value, page: menuPage.value, size: 8 }),
+  [merchantId, menuPage],
+);
 
 async function favoriteShop() {
   if (!merchant.value) return;
@@ -32,12 +43,18 @@ async function favoriteShop() {
     router.push({ name: 'login', query: { redirect: route.fullPath } });
     return;
   }
-  if (favorited.value) return;
+  if (favoriteError.value) { await reloadFavorite(); return; }
+  if (favoriteBusy.value || checkingFavorite.value) return;
   favoriteBusy.value = true;
   try {
-    await addFavorite({ targetId: merchant.value.id, targetType: 2 });
-    favorited.value = true;
-    ElMessage.success('已收藏店铺');
+    if (favorited.value) {
+      await removeFavorite({ targetId: merchant.value.id, targetType: 2 });
+      ElMessage.success('已取消收藏');
+    } else {
+      await addFavorite({ targetId: merchant.value.id, targetType: 2 });
+      ElMessage.success('已收藏店铺');
+    }
+    await reloadFavorite();
   } catch (err) {
     ElMessage.error(errText(err));
   } finally {
@@ -98,8 +115,8 @@ function goArea() {
             </el-tag>
           </div>
         </div>
-        <el-button type="primary" :icon="Star" :loading="favoriteBusy" @click="favoriteShop">
-          {{ favorited ? '已收藏' : '收藏店铺' }}
+        <el-button :type="favorited ? 'default' : 'primary'" :icon="Star" :loading="favoriteBusy || checkingFavorite" @click="favoriteShop">
+          {{ favoriteError ? '重新读取收藏状态' : favorited ? '取消收藏' : '收藏店铺' }}
         </el-button>
         <el-button type="primary" plain @click="goArea">看看这一带的美食</el-button>
       </section>
@@ -132,14 +149,15 @@ function goArea() {
         </el-descriptions>
       </section>
 
-      <el-alert
-        type="info"
-        :closable="false"
-        show-icon
-        title="店铺菜品列表接口暂未开放"
-        description="可以按店铺所在区域去首页筛选这一带的美食；菜品详情可从首页或搜索结果进入。"
-        style="margin-top: 18px"
-      />
+      <section class="card card--pad" style="margin-top:18px" v-loading="menuLoading">
+        <h2>本店菜单</h2>
+        <el-empty v-if="menuError" :description="errText(menuError)"><el-button @click="reloadMenu">重新加载</el-button></el-empty>
+        <div v-else-if="menu?.list.length" class="food-grid">
+          <FoodCard v-for="food in menu.list" :key="food.id" :food="food" :show-favorite="false" />
+        </div>
+        <el-empty v-else-if="!menuLoading" description="本店暂无在售菜品" />
+        <el-pagination v-if="menu && menu.total > 8" v-model:current-page="menuPage" :total="menu.total" :page-size="8" layout="prev, pager, next" />
+      </section>
     </template>
   </div>
 </template>

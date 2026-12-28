@@ -1,6 +1,8 @@
 package com.campus.food.campusfood.interceptor;
 
 import com.campus.food.campusfood.common.UserContext;
+import com.campus.food.campusfood.entity.User;
+import com.campus.food.campusfood.mapper.UserMapper;
 import com.campus.food.campusfood.util.JwtUtil;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -21,12 +23,15 @@ import org.springframework.web.servlet.HandlerInterceptor;
 public class JwtAuthInterceptor implements HandlerInterceptor {
 
     private final JwtUtil jwtUtil;
+    private final UserMapper userMapper;
 
     /**
-     * @param jwtUtil JWT 解析工具
+     * @param jwtUtil    JWT 解析工具
+     * @param userMapper 用于校验账号是否仍存在且未被封禁
      */
-    public JwtAuthInterceptor(JwtUtil jwtUtil) {
+    public JwtAuthInterceptor(JwtUtil jwtUtil, UserMapper userMapper) {
         this.jwtUtil = jwtUtil;
+        this.userMapper = userMapper;
     }
 
     /**
@@ -46,14 +51,16 @@ public class JwtAuthInterceptor implements HandlerInterceptor {
             return true;
         }
 
-        // 拼单列表/详情 GET 公开；有 Token 则绑定用户，用来填 joined/isCreator
-        if (isPublicMealActivityGet(request)) {
+        // 店铺和拼单的公开查询可以携带登录态。
+        if (isPublicBrowseWithOptionalUser(request)) {
             bindUserIfTokenPresent(request);
             return true;
         }
 
-        // 美食浏览类 GET 公开；/food/recommend、POST 评价等仍须 JWT
+        // 美食浏览类 GET 公开；有合法令牌时仍解析登录态，供详情记录浏览历史。
+        // /food/recommend、POST 评价等非公开接口仍须 JWT。
         if (isPublicFoodBrowse(request)) {
+            bindUserIfTokenPresent(request);
             return true;
         }
 
@@ -71,7 +78,7 @@ public class JwtAuthInterceptor implements HandlerInterceptor {
             }
             Long userId = jwtUtil.getUserId(token);
             Integer roleId = jwtUtil.getRoleId(token);
-            if (userId == null) {
+            if (userId == null || !isActiveUser(userId)) {
                 writeUnauthorized(response, "Token 无效或已过期");
                 return false;
             }
@@ -102,13 +109,8 @@ public class JwtAuthInterceptor implements HandlerInterceptor {
         UserContext.clear();
     }
 
-    /**
-     * 拼单列表、详情 GET 可未登录访问。
-     *
-     * <p>只匹配 {@code /social/meal-activities} 和 {@code /social/meal-activities/{数字id}}，
-     * 不含 {@code /members}、{@code /feedback}、{@code /join} 等。
-     */
-    private boolean isPublicMealActivityGet(HttpServletRequest request) {
+    /** 仅开放店铺与拼单的列表和详情读取。 */
+    private boolean isPublicBrowseWithOptionalUser(HttpServletRequest request) {
         if (!"GET".equalsIgnoreCase(request.getMethod())) {
             return false;
         }
@@ -116,7 +118,8 @@ public class JwtAuthInterceptor implements HandlerInterceptor {
         if (uri == null) {
             return false;
         }
-        return uri.matches(".*/social/meal-activities/?$")
+        return uri.matches("/merchant/(?:list|get/[0-9]+)/?")
+                || uri.matches(".*/social/meal-activities/?$")
                 || uri.matches(".*/social/meal-activities/\\d+/?$");
     }
 
@@ -134,7 +137,7 @@ public class JwtAuthInterceptor implements HandlerInterceptor {
                 return;
             }
             Long userId = jwtUtil.getUserId(token);
-            if (userId == null) {
+            if (userId == null || !isActiveUser(userId)) {
                 return;
             }
             UserContext.set(userId, jwtUtil.getRoleId(token));
@@ -160,6 +163,14 @@ public class JwtAuthInterceptor implements HandlerInterceptor {
                 || uri.matches(".*/food/\\d+/?$")
                 || uri.matches(".*/food/\\d+/reviews/?$")
                 || uri.matches(".*/food/reviews/\\d+/replies/?$");
+    }
+
+    /** JWT 验签通过后仍需确认账号未被封禁或删除，封禁即时对旧令牌生效。 */
+    private boolean isActiveUser(Long userId) {
+        User user = userMapper.selectById(userId);
+        return user != null
+                && (user.getDeleted() == null || user.getDeleted() == 0)
+                && Integer.valueOf(1).equals(user.getStatus());
     }
 
     private static String requestPathWithoutQuery(HttpServletRequest request) {

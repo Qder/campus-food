@@ -69,11 +69,12 @@ public class FoodController {
      * @return 上架美食分页结果
      */
     @GetMapping("/list")
-    public PageVO<FoodItemVO> list(@RequestParam(required = false) Integer categoryId,
+    public PageVO<FoodItemVO> list(@RequestParam(required = false) Long merchantId,
+                                   @RequestParam(required = false) Integer categoryId,
                                    @RequestParam(required = false) String campusArea,
                                    @RequestParam(required = false) Integer page,
                                    @RequestParam(required = false) Integer size) {
-        return foodService.listFoods(categoryId, campusArea, null, page, size);
+        return foodService.listFoods(merchantId, categoryId, campusArea, null, page, size);
     }
 
     /**
@@ -89,7 +90,7 @@ public class FoodController {
     public PageVO<FoodItemVO> search(@RequestParam String keyword,
                                      @RequestParam(required = false) Integer page,
                                      @RequestParam(required = false) Integer size) {
-        return foodService.listFoods(null, null, keyword, page, size);
+        return foodService.listFoods(null, null, null, keyword, page, size);
     }
 
     /**

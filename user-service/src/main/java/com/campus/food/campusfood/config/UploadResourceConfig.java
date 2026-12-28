@@ -41,6 +41,6 @@ public class UploadResourceConfig implements WebMvcConfigurer {
             location = location + "/";
         }
         registry.addResourceHandler("/uploads/**")
-                .addResourceLocations(location);
+                .addResourceLocations(location, "classpath:/seed-uploads/");
     }
 }

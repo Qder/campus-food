@@ -34,6 +34,14 @@
           AND deleted = 0
     </select>
 
+    <select id="selectPublicShops" resultType="com.campus.food.campusfood.entity.Merchant">
+        SELECT id, shop_name, campus_area, address, contact_phone, logo_url, description,
+               audit_status, status, settled_at, audited_at, updated_at
+        FROM merchant
+        WHERE deleted = 0 AND audit_status = 1 AND status = 1
+        <if test="id != null">AND id = #{id}</if>
+    </select>
+
     <select id="selectAll" resultType="com.campus.food.campusfood.entity.Merchant">
         SELECT
         <include refid="Base_Column_List"/>

@@ -26,6 +26,7 @@ import com.campus.food.campusfood.vo.FriendFeedVO;
 import com.campus.food.campusfood.vo.FriendRequestVo;
 import com.campus.food.campusfood.vo.FriendVo;
 import com.campus.food.campusfood.vo.PageVO;
+import com.campus.food.campusfood.vo.PeerUnreadVO;
 
 import jakarta.validation.Valid;
 
@@ -123,6 +124,14 @@ public class SocialController {
     }
 
     /**
+     * 当前用户的会话列表（含私聊和群聊），按最后消息时间倒序。
+     */
+    @GetMapping("/sessions")
+    public List<ChatSessionVO> listMySessions() {
+        return socialService.listMySessions();
+    }
+
+    /**
      * 拉取会话历史，按时间倒序。
      */
     @GetMapping("/sessions/{sessionId}/messages")
@@ -141,6 +150,40 @@ public class SocialController {
             @PathVariable("sessionId") Long sessionId,
             @RequestBody SendMessageDTO dto) {
         return socialService.sendMessage(sessionId, dto);
+    }
+
+    /**
+     * 撤回自己发送的消息（2 分钟内）。
+     */
+    @PostMapping("/sessions/{sessionId}/messages/{msgId}/recall")
+    public void recallMessage(
+            @PathVariable("sessionId") Long sessionId,
+            @PathVariable("msgId") String msgId) {
+        socialService.recallMessage(sessionId, msgId);
+    }
+
+    /**
+     * 进入会话后把自己的未读数清零。
+     */
+    @PostMapping("/sessions/{sessionId}/read")
+    public void markRead(@PathVariable("sessionId") Long sessionId) {
+        socialService.markSessionRead(sessionId);
+    }
+
+    /**
+     * 全部会话未读总数，供侧栏角标。
+     */
+    @GetMapping("/unread-count")
+    public Integer unreadCount() {
+        return socialService.unreadTotal();
+    }
+
+    /**
+     * 有未读的私聊会话，按对方用户聚合，供好友列表红点。
+     */
+    @GetMapping("/unread-by-peer")
+    public List<PeerUnreadVO> unreadByPeer() {
+        return socialService.unreadByPeer();
     }
 
     /**

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CampusNews from '@/components/CampusNews.vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
@@ -30,7 +31,7 @@ const error = ref<unknown>();
 const recommends = ref<FoodRecommendVO[]>([]);
 
 const areas = ['全部', '本部', '南区', '北区', '东区', '西区'];
-const quickTags = ['黄焖鸡', '麻辣烫', '咖啡', '甜品'];
+const quickTags = ['盖饭', '面', '咖啡', '甜品'];
 
 const activeCategory = computed(() =>
   categories.value.find((category) => category.id === activeParentId.value),
@@ -105,7 +106,7 @@ function selectArea(area: string) {
 function submitSearch() {
   const value = keyword.value.trim();
   if (!value) {
-    ElMessage.info('输入关键词再搜，比如「黄焖鸡」');
+    ElMessage.info('输入关键词再搜，比如「盖饭」');
     return;
   }
   router.push({ name: 'search', query: { keyword: value } });
@@ -127,7 +128,7 @@ function quickSearch(tag: string) {
         </p>
         <form class="hero__search" @submit.prevent="submitSearch">
           <el-icon :size="18"><Search /></el-icon>
-          <input v-model="keyword" placeholder="搜美食、店铺，比如「黄焖鸡」" aria-label="搜索美食" />
+          <input v-model="keyword" placeholder="搜美食、店铺，比如「盖饭」" aria-label="搜索美食" />
           <button type="submit">搜一搜</button>
         </form>
         <div class="hero__quick">
@@ -141,7 +142,7 @@ function quickSearch(tag: string) {
       <div class="hero__art" aria-hidden="true">
         <div class="hero__dish hero__dish--1">
           <span>🍜</span>
-          <small>一食堂 · 黄焖鸡</small>
+          <small>一食堂 · 盖饭</small>
         </div>
         <div class="hero__dish hero__dish--2">
           <span>🧋</span>
@@ -154,6 +155,7 @@ function quickSearch(tag: string) {
       </div>
     </section>
 
+    <CampusNews />
     <section v-if="auth.isLoggedIn && recommends.length" class="section">
       <div class="section-head">
         <div>

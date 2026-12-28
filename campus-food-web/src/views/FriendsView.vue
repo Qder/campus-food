@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue';
-import { useRouter } from 'vue-router';
+import FriendActivity from '@/components/FriendActivity.vue';
+import { computed, onMounted, reactive, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { ChatDotRound, Lock, Plus } from '@element-plus/icons-vue';
 import {
@@ -10,47 +11,79 @@ import {
   getBlacklist,
   getFriendRequests,
   getFriends,
+  getUnreadByPeer,
   handleFriendRequest,
+  listSessions,
   sendFriendRequest,
   unblockUser,
 } from '@/api/social';
 import { errText } from '@/api/http';
 import { useAuthStore } from '@/stores/auth';
 import { formatDateTime, timeAgo } from '@/lib/format';
-import type { BlacklistItemVO, FriendRequestVo, FriendVo } from '@/types';
+import type { BlacklistItemVO, ChatSessionVO, FriendRequestVo, FriendVo } from '@/types';
 import PageHeader from '@/components/PageHeader.vue';
 
 const auth = useAuthStore();
 const router = useRouter();
+const route = useRoute();
 
-const tab = ref('friends');
+const initialTab = typeof route.query.tab === 'string' ? route.query.tab : 'friends';
+const tab = ref(['friends', 'groups', 'requests', 'blacklist', 'feed'].includes(initialTab) ? initialTab : 'friends');
 const friends = ref<FriendVo[]>([]);
 const requests = ref<FriendRequestVo[]>([]);
 const blacklist = ref<BlacklistItemVO[]>([]);
+const sessions = ref<ChatSessionVO[]>([]);
+const groupSessions = computed(() => sessions.value.filter((item) => item.sessionType === 2));
 const loading = ref(true);
 const actionKey = ref<string | null>(null);
 
 const addOpen = ref(false);
 const addSending = ref(false);
 const addForm = reactive({ toUserId: '', message: '' });
+const groupOpen = ref(false);
+const groupSaving = ref(false);
+const groupForm = reactive({ title: '', memberIds: [] as number[] });
 
 async function loadAll() {
   loading.value = true;
   try {
-    const [friendList, requestList, blackList] = await Promise.all([
+    const [friendList, requestList, blackList, sessionList] = await Promise.all([
       getFriends(),
       getFriendRequests(),
       getBlacklist(),
+      listSessions(),
     ]);
     friends.value = friendList;
     requests.value = requestList;
     blacklist.value = blackList;
+    sessions.value = sessionList;
   } catch (err) {
     ElMessage.error(errText(err));
   } finally {
     loading.value = false;
   }
+  loadPeerUnread();
 }
+
+const peerUnread = ref<Record<number, number>>({});
+
+function loadPeerUnread() {
+  getUnreadByPeer()
+    .then((rows) => {
+      const map: Record<number, number> = {};
+      for (const row of rows) {
+        map[row.peerUserId] = (map[row.peerUserId] ?? 0) + row.unreadCount;
+      }
+      peerUnread.value = map;
+    })
+    .catch(() => {
+      peerUnread.value = {};
+    });
+}
+
+const unreadTotal = computed(() =>
+  Object.values(peerUnread.value).reduce((sum, value) => sum + value, 0),
+);
 
 onMounted(() => void loadAll());
 
@@ -140,6 +173,60 @@ async function unblock(item: BlacklistItemVO) {
   }
 }
 
+function openGroupDialog() {
+  groupForm.title = '';
+  groupForm.memberIds = [];
+  groupOpen.value = true;
+}
+
+async function submitGroup() {
+  const title = groupForm.title.trim();
+  if (!title) {
+    ElMessage.warning('请填写群名称');
+    return;
+  }
+  if (!groupForm.memberIds.length) {
+    ElMessage.warning('至少选择一位好友');
+    return;
+  }
+  groupSaving.value = true;
+  try {
+    const session = await createSession({
+      sessionType: 2,
+      title,
+      memberIds: groupForm.memberIds,
+    });
+    groupOpen.value = false;
+    ElMessage.success(`群聊「${title}」已创建`);
+    await loadAll();
+    router.push({
+      name: 'chat',
+      params: { sessionId: session.sessionId },
+      query: {
+        groupName: title,
+        memberCount: String(session.memberCount ?? groupForm.memberIds.length + 1),
+        sessionType: '2',
+      },
+    });
+  } catch (err) {
+    ElMessage.error(errText(err));
+  } finally {
+    groupSaving.value = false;
+  }
+}
+
+function openGroupSession(session: ChatSessionVO) {
+  router.push({
+    name: 'chat',
+    params: { sessionId: session.sessionId },
+    query: {
+      groupName: session.title ?? `群聊 #${session.sessionId}`,
+      memberCount: String(session.memberCount ?? 0),
+      sessionType: '2',
+    },
+  });
+}
+
 function openAddDialog() {
   addForm.toUserId = '';
   addForm.message = '';
@@ -181,12 +268,13 @@ async function submitAdd() {
       description="加同学为好友，聊聊哪家好吃；拉黑后双方好友关系会解除。"
     >
       <template #actions>
+        <el-button :icon="ChatDotRound" @click="openGroupDialog">发起群聊</el-button>
         <el-button type="primary" :icon="Plus" @click="openAddDialog">添加好友</el-button>
       </template>
     </PageHeader>
 
     <el-tabs v-model="tab" class="page-tabs">
-      <el-tab-pane :label="`好友 ${friends.length}`" name="friends">
+      <el-tab-pane :label="`好友 ${friends.length}${unreadTotal ? ' · ' + unreadTotal + ' 条未读' : ''}`" name="friends">
         <div v-loading="loading" class="card person-list">
           <el-empty
             v-if="!loading && !friends.length"
@@ -196,11 +284,18 @@ async function submitAdd() {
           </el-empty>
 
           <div v-for="friend in friends" :key="friend.id" class="person-row">
-            <el-avatar :size="44" :src="friend.avatarUrl || undefined" class="person-row__avatar">
-              {{ friend.nickname.slice(0, 1) }}
-            </el-avatar>
+            <el-badge
+              :value="peerUnread[friend.id] || 0"
+              :hidden="!peerUnread[friend.id]"
+              :max="99"
+              class="person-row__badge"
+            >
+              <el-avatar :size="44" :src="friend.avatarUrl || undefined" class="person-row__avatar">
+                {{ friend.nickname.slice(0, 1) }}
+              </el-avatar>
+            </el-badge>
             <div class="person-row__body">
-              <h3>{{ friend.nickname }}</h3>
+              <h3><router-link :to="'/people/' + friend.id">{{ friend.nickname }}</router-link></h3>
               <p>用户 ID {{ friend.id }}</p>
             </div>
             <div class="person-row__actions">
@@ -229,6 +324,40 @@ async function submitAdd() {
                 @click="blockFriend(friend)"
               >
                 拉黑
+              </el-button>
+            </div>
+          </div>
+        </div>
+      </el-tab-pane>
+
+      <el-tab-pane :label="`群聊 ${groupSessions.length}`" name="groups">
+        <div v-loading="loading" class="card person-list">
+          <el-empty
+            v-if="!loading && !groupSessions.length"
+            description="还没有群聊，选几位好友一起约饭吧"
+          >
+            <el-button type="primary" :icon="ChatDotRound" @click="openGroupDialog">发起群聊</el-button>
+          </el-empty>
+
+          <div v-for="session in groupSessions" :key="session.sessionId" class="person-row">
+            <el-avatar :size="44" class="person-row__avatar">
+              {{ (session.title || '群').slice(0, 1) }}
+            </el-avatar>
+            <div class="person-row__body">
+              <h3>{{ session.title || `群聊 #${session.sessionId}` }}</h3>
+              <p>{{ session.memberCount ?? 0 }} 人 · {{ session.lastMsgPreview || '暂无消息' }}</p>
+              <span class="person-row__time">
+                {{ session.lastMsgAt ? timeAgo(session.lastMsgAt) : `创建于 ${formatDateTime(session.createdAt)}` }}
+              </span>
+            </div>
+            <div class="person-row__actions">
+              <el-button
+                type="primary"
+                size="small"
+                :icon="ChatDotRound"
+                @click="openGroupSession(session)"
+              >
+                进入聊天
               </el-button>
             </div>
           </div>
@@ -296,6 +425,7 @@ async function submitAdd() {
           </div>
         </div>
       </el-tab-pane>
+      <el-tab-pane label="好友动态" name="feed" lazy><FriendActivity /></el-tab-pane>
     </el-tabs>
 
     <el-dialog v-model="addOpen" title="添加好友" width="430px">
@@ -324,6 +454,53 @@ async function submitAdd() {
       <template #footer>
         <el-button @click="addOpen = false">取消</el-button>
         <el-button type="primary" :loading="addSending" @click="submitAdd">发送申请</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="groupOpen" title="发起群聊" width="460px">
+      <el-form label-position="top" @submit.prevent="submitGroup">
+        <el-form-item label="群名称" required>
+          <el-input
+            v-model="groupForm.title"
+            maxlength="128"
+            show-word-limit
+            placeholder="例如：一食堂约饭群"
+          />
+        </el-form-item>
+        <el-form-item label="选择好友" required>
+          <el-select
+            v-model="groupForm.memberIds"
+            multiple
+            filterable
+            placeholder="至少选择一位好友"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="friend in friends"
+              :key="friend.id"
+              :label="friend.nickname"
+              :value="friend.id"
+            />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <el-alert
+        v-if="!friends.length"
+        type="info"
+        :closable="false"
+        show-icon
+        title="还没有好友，先添加好友后再建群"
+      />
+      <template #footer>
+        <el-button @click="groupOpen = false">取消</el-button>
+        <el-button
+          type="primary"
+          :loading="groupSaving"
+          :disabled="!groupForm.title.trim() || !groupForm.memberIds.length"
+          @click="submitGroup"
+        >
+          创建群聊
+        </el-button>
       </template>
     </el-dialog>
   </div>

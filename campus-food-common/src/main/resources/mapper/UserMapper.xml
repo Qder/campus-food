@@ -103,12 +103,6 @@
           AND deleted = 0
     </update>
 
-    <update id="logicalDeleteById">
-        UPDATE sys_user
-        SET deleted = 1
-        WHERE id = #{id}
-    </update>
-
     <update id="updateStatus">
         UPDATE sys_user
         SET status = #{status}
@@ -137,7 +131,7 @@
     </select>
 
     <select id="selectPageByAdminFilter" resultType="com.campus.food.campusfood.vo.UserListVO">
-        SELECT id, nickname, phone, email, role_id AS roleId, status
+        SELECT id, nickname, avatar_url AS avatarUrl, phone, email, role_id AS roleId, status
         <include refid="Admin_User_Filter" />
         ORDER BY id DESC
         LIMIT #{offset}, #{size}

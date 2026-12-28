@@ -8,6 +8,8 @@
         <result column="merchant_id" property="merchantId" />
         <result column="category_id" property="categoryId" />
         <result column="name" property="name" />
+        <result column="taste_tags" property="tasteTags" />
+        <result column="ingredients" property="ingredients" />
         <result column="food_type" property="foodType" />
         <result column="price" property="price" />
         <result column="stock" property="stock" />
@@ -24,16 +26,16 @@
     </resultMap>
 
     <sql id="Base_Column_List">
-        id, merchant_id, category_id, name, food_type, price, stock, description, cover_url, avg_score, review_count, sales_count, recommend_tag, status, created_at, updated_at, deleted
+        id, merchant_id, category_id, name, food_type, price, stock, description, cover_url, avg_score, review_count, sales_count, recommend_tag, status, created_at, updated_at, deleted, taste_tags, ingredients
     </sql>
 
     <insert id="insert" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO food_item (
             merchant_id, category_id, name, food_type, price, stock, description, cover_url,
-            recommend_tag, status, deleted
+            recommend_tag, status, deleted, taste_tags, ingredients
         ) VALUES (
             #{merchantId}, #{categoryId}, #{name}, #{foodType}, #{price}, #{stock}, #{description}, #{coverUrl},
-            #{recommendTag}, #{status}, #{deleted}
+            #{recommendTag}, #{status}, #{deleted}, #{tasteTags}, #{ingredients}
         )
     </insert>
 
@@ -77,11 +79,12 @@
             AND (f.category_id = #{categoryId}
                  OR f.category_id IN (SELECT id FROM food_category WHERE parent_id = #{categoryId}))
         </if>
+        <if test="merchantId != null">AND f.merchant_id = #{merchantId}</if>
         <if test="campusArea != null and campusArea != ''">
             AND m.campus_area LIKE CONCAT(#{campusArea}, '%')
         </if>
         <if test="keyword != null and keyword != ''">
-            AND f.name LIKE CONCAT('%', #{keyword}, '%')
+            AND (f.name LIKE CONCAT('%', #{keyword}, '%') OR m.shop_name LIKE CONCAT('%', #{keyword}, '%'))
         </if>
     </sql>
 
@@ -94,7 +97,7 @@
         SELECT
             f.id, f.merchant_id, m.shop_name, m.campus_area, f.category_id, f.name,
             f.food_type, f.price, f.stock, f.description, f.cover_url, f.avg_score,
-            f.review_count, f.sales_count, f.recommend_tag, f.status
+            f.review_count, f.sales_count, f.recommend_tag, f.status, f.taste_tags, f.ingredients
         <include refid="On_Shelf_From" />
         ORDER BY f.avg_score DESC, f.sales_count DESC, f.id DESC
         LIMIT #{offset}, #{size}
@@ -120,7 +123,7 @@
         SELECT
             f.id, f.merchant_id, m.shop_name, m.campus_area, f.category_id, f.name,
             f.food_type, f.price, f.stock, f.description, f.cover_url, f.avg_score,
-            f.review_count, f.sales_count, f.recommend_tag, f.status
+            f.review_count, f.sales_count, f.recommend_tag, f.status, f.taste_tags, f.ingredients
         FROM food_item f
         INNER JOIN merchant m ON m.id = f.merchant_id AND m.deleted = 0
         WHERE f.id = #{id}
@@ -129,14 +132,6 @@
           AND m.audit_status = 1
           AND m.status = 1
     </select>
-    <select id="selectByMerchantId" resultType="com.campus.food.campusfood.entity.FoodItem">
-        SELECT
-        <include refid="Base_Column_List" />
-        FROM food_item
-        WHERE merchant_id = #{merchantId}
-          AND deleted = 0
-    </select>
-
     <sql id="Owner_Food_From">
         FROM food_item f
         INNER JOIN merchant m ON m.id = f.merchant_id AND m.deleted = 0
@@ -208,6 +203,7 @@
         WHERE id = #{id}
     </update>
 
+    <!-- 原子扣库存：库存足够才更新，同时累加销量，防超卖 -->
     <update id="tryDecrementStock">
         UPDATE food_item
         SET stock = stock - #{qty},
@@ -218,9 +214,11 @@
           AND stock &gt;= #{qty}
     </update>
 
+    <!-- 取消订单回补库存，销量扣回但不小于 0 -->
     <update id="restoreStock">
         UPDATE food_item
-        SET stock = stock + #{qty}
+        SET stock = stock + #{qty},
+            sales_count = GREATEST(CAST(sales_count AS SIGNED) - #{qty}, 0)
         WHERE id = #{id}
           AND deleted = 0
     </update>
