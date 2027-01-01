@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ImageUpload from '@/components/ImageUpload.vue';
+import ReviewActions from '@/components/ReviewActions.vue';
 import { nextTick, onMounted, reactive, ref, watch } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import { Plus, Refresh } from '@element-plus/icons-vue';
@@ -145,8 +147,8 @@ async function submit() {
     description: form.description.trim() || undefined,
     coverUrl: form.coverUrl.trim() || undefined,
     categoryId: form.categoryId,
-    tasteTags: form.tasteTags.trim() || undefined,
-    ingredients: form.ingredients.trim() || undefined,
+    tasteTags: form.tasteTags.trim(),
+    ingredients: form.ingredients.trim(),
   };
 
   saving.value = true;
@@ -360,7 +362,7 @@ async function openReviews(food: FoodItemVO) {
           <el-input v-model="form.name" maxlength="30" show-word-limit placeholder="如：黄焖鸡" />
         </el-form-item>
         <el-form-item label="价格（元）" prop="price">
-          <el-input-number v-model="form.price" :min="0.01" :max="9999" :precision="2" :step="1" />
+              <el-input-number v-model="form.price" :min="0.01" :max="9999" :precision="2" :step="0.01" />
         </el-form-item>
         <el-form-item label="库存" prop="stock">
           <el-input-number v-model="form.stock" :min="0" :max="99999" />
@@ -379,7 +381,8 @@ async function openReviews(food: FoodItemVO) {
           <el-input v-model="form.tasteTags" maxlength="30" placeholder="如：辣、招牌" />
         </el-form-item>
         <el-form-item label="封面图片链接" class="span-2">
-          <el-input v-model="form.coverUrl" placeholder="https://…（选填，上传接口还没做）" />
+          <el-input v-model="form.coverUrl" placeholder="https://…（选填，支持 /uploads/ 路径）" />
+          <ImageUpload biz-type="FOOD" @uploaded="form.coverUrl = $event" />
         </el-form-item>
         <el-form-item label="主要食材" class="span-2">
           <el-input v-model="form.ingredients" maxlength="60" placeholder="逗号分隔，如：鸡肉,土豆" />
@@ -423,7 +426,7 @@ async function openReviews(food: FoodItemVO) {
             <el-rate :model-value="review.score" disabled size="small" />
             <p class="review-item__content">{{ review.content || '只打了分。' }}</p>
             <div class="review-item__foot">
-              <span>点赞 {{ review.likeCount }}</span>
+              <ReviewActions merchant v-if="reviewsFood" :food-id="reviewsFood.id" :id="review.id" :count="review.likeCount" @count="review.likeCount = $event" />
               <span>{{ formatDateTime(review.createdAt) }}</span>
             </div>
           </div>

@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
 /**
- * 店铺入驻与维护接口。均需 JWT；修改和删除只能作用于当前用户自己的店。
+ * 店铺入驻与维护接口。营业店铺可公开浏览，修改和删除只能作用于当前用户自己的店。
  *
  * @author yang
  * @since 2026-10-16

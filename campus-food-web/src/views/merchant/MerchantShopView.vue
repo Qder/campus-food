@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ImageUpload from '@/components/ImageUpload.vue';
 import { computed, nextTick, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
@@ -285,9 +286,11 @@ async function remove(shop: Merchant) {
         </el-form-item>
         <el-form-item label="店铺 Logo 链接">
           <el-input v-model="form.logoUrl" placeholder="https://…（选填）" />
+          <ImageUpload biz-type="MERCHANT_LOGO" @uploaded="form.logoUrl = $event" />
         </el-form-item>
         <el-form-item label="营业执照图片链接" class="span-2">
-          <el-input v-model="form.licenseImgUrl" placeholder="https://…（选填，上传接口还没做，先贴图片地址）" />
+          <el-input v-model="form.licenseImgUrl" placeholder="https://…（选填，可填图片地址或 /uploads/ 路径）" />
+          <ImageUpload biz-type="LICENSE" @uploaded="form.licenseImgUrl = $event" />
         </el-form-item>
         <el-form-item label="店铺介绍" class="span-2">
           <el-input

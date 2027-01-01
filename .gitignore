@@ -36,10 +36,17 @@ build/
 .cursor/skills/
 
 ### 与项目无关的杂项 ###
-package-lock.json
+node_modules/
+dist/
 *.http
 *.json
+!package.json
+!package-lock.json
+!tsconfig.json
 .screenshots/
 *.lnk
 Thumbs.db
 desktop.ini
+
+### 运行时上传目录 ###
+uploads/

@@ -1,120 +1,133 @@
 <script setup lang="ts">
-import { TopRight } from '@element-plus/icons-vue';
+import { ref } from 'vue';
+import { ElMessage, ElMessageBox } from 'element-plus';
+import { adminNotices, audit, audits, saveNotice, type Audit } from '@/api/community';
+import { errText } from '@/api/http';
+import { useAsyncData } from '@/lib/useAsyncData';
 import PageHeader from '@/components/PageHeader.vue';
+import AdminStatsPanel from '@/components/AdminStatsPanel.vue';
 
-const features = [
-  {
-    emoji: '🧾',
-    title: '内容审核',
-    desc: '审核评价、回复、动态和商家信息，处理违规内容。',
-    api: 'GET /admin/contents',
-  },
-  {
-    emoji: '📣',
-    title: '公告管理',
-    desc: '发布平台公告和活动推荐，用户端同步展示。',
-    api: 'GET/POST /admin/notices',
-  },
-  {
-    emoji: '📊',
-    title: '数据统计与导出',
-    desc: '用户数、订单量、交易额等报表，以及 CSV 导出。',
-    api: 'GET /admin/stats/overview',
-  },
-  {
-    emoji: '🚫',
-    title: '用户封禁 / 恢复',
-    desc: '对恶意评价、发布不良信息的账号进行封禁或恢复。',
-    api: 'PUT /admin/users/{id}/status',
-  },
-  {
-    emoji: '💬',
-    title: '商家回复评价',
-    desc: '商家查看菜品评价并回复，维护店铺形象。',
-    api: 'POST /merchant/foods/{id}/reviews/{reviewId}/reply',
-  },
-  {
-    emoji: '🎫',
-    title: '营销活动',
-    desc: '折扣、满减、团购活动的创建与下线，查看活动效果。',
-    api: 'POST /merchant/campaigns',
-  },
-  {
-    emoji: '👥',
-    title: '群聊',
-    desc: '在现有会话上扩展 sessionType=2，不做群主转让那一套。',
-    api: 'POST /social/sessions',
-  },
-  {
-    emoji: '🖼️',
-    title: '首页轮播',
-    desc: '首页 banner 图与跳转配置。',
-    api: 'GET /food/banners',
-  },
-  {
-    emoji: '📤',
-    title: '图片上传',
-    desc: '头像、评价、菜品、执照等图片统一上传，返回 URL。',
-    api: 'POST /user/upload',
-  },
-  {
-    emoji: '🔐',
-    title: '验证码 / 第三方登录',
-    desc: '手机号、邮箱验证码，微信 / QQ 授权登录。',
-    api: 'POST /auth/code',
-  },
-  {
-    emoji: '🤖',
-    title: 'AI 视觉识别',
-    desc: '分析用户上传的菜品图片，识别菜品并推荐相似美食（课设可选项）。',
-    api: '可选',
-  },
-];
-
-const techPoints = [
-  { title: '网关', desc: '前端只请求 8080 网关，Vite 代理 /api' },
-  { title: '注册中心', desc: 'Eureka 控制台，答辩时展示服务注册' },
-  { title: '推荐', desc: '协同过滤 + MLP，无行为时回退口味规则或热门' },
-  { title: '缓存', desc: 'Redis 缓存热门美食、搜索结果、浏览历史' },
-  { title: '存储', desc: '业务数据 MongoDB，聊天记录独立存储' },
-  { title: '容错', desc: 'Feign + Hystrix 熔断，fallback 保底' },
-];
+const page = ref(1);
+const queue = useAsyncData(() => audits(page.value), [page]);
+const announcements = useAsyncData(adminNotices);
+const title = ref('');
+const content = ref('');
+const publish = ref(true);
+const busy = ref(false);
+const tab = ref('audit');
+async function decide(item: Audit, status: number) {
+  let reason = '';
+  if (status === 2) {
+    try {
+      const answer = await ElMessageBox.prompt('请填写驳回原因', '驳回审核', {
+        inputPattern: /\S/,
+        inputErrorMessage: '请填写原因',
+      });
+      reason = answer.value.trim();
+    } catch {
+      return;
+    }
+  }
+  busy.value = true;
+  try {
+    await audit(item.id, status, reason);
+    await queue.reload();
+    ElMessage.success('审核结果已保存');
+  } catch (e) {
+    ElMessage.error(errText(e));
+  } finally {
+    busy.value = false;
+  }
+}
+async function submitNotice() {
+  if (!title.value.trim() || !content.value.trim()) return;
+  busy.value = true;
+  try {
+    await saveNotice(title.value.trim(), content.value.trim(), publish.value ? 1 : 0);
+    title.value = '';
+    content.value = '';
+    await announcements.reload();
+    ElMessage.success('公告已保存');
+  } catch (e) {
+    ElMessage.error(errText(e));
+  } finally {
+    busy.value = false;
+  }
+}
 </script>
-
 <template>
   <div class="page">
-    <PageHeader
-      eyebrow="ADMIN"
-      title="待接入功能"
-      description="以下接口在接口文档里标注「还没做」，前端先做占位，不发起真实请求。"
-    />
-
-    <div class="more-grid">
-      <article v-for="feature in features" :key="feature.title" class="more-card card card--pad">
-        <div class="more-card__icon" aria-hidden="true">{{ feature.emoji }}</div>
-        <h3>{{ feature.title }}</h3>
-        <p>{{ feature.desc }}</p>
-        <div class="more-card__foot">
-          <el-tag type="info" effect="light" round size="small">还没做</el-tag>
-          <span class="more-card__api">{{ feature.api }}</span>
-        </div>
-      </article>
-    </div>
-
-    <section class="card card--pad tech-card">
-      <h3>技术点速查</h3>
-      <p>
-        系统监控答辩看 Eureka
-        <a class="text-link" href="http://localhost:8761" target="_blank" rel="noreferrer">
-          http://localhost:8761 <el-icon :size="11"><TopRight /></el-icon>
-        </a>
-        ，不需要单独的监控业务接口。
-      </p>
-      <ul class="tech-list">
-        <li v-for="point in techPoints" :key="point.title">
-          <strong>{{ point.title }}</strong> · {{ point.desc }}
-        </li>
-      </ul>
+    <PageHeader title="平台运营" />
+    <section class="card card--pad">
+      <el-tabs v-model="tab">
+        <el-tab-pane label="内容审核" name="audit">
+          <el-alert
+            type="info"
+            :closable="false"
+            show-icon
+            style="margin-bottom: 12px"
+            title="用户评价、回复与动态发布后即时展示，无需等待审核；此处为事后监管，驳回将隐藏对应内容，改判通过可恢复展示。"
+          />
+          <el-alert v-if="queue.error.value" :title="errText(queue.error.value)" type="error" />
+          <el-table
+            :data="queue.data.value?.list || []"
+            v-loading="queue.loading.value"
+            empty-text="暂无审核记录"
+          >
+            <el-table-column prop="title" label="标题" /><el-table-column
+              prop="contentType"
+              label="类型"
+              width="120"
+            />
+            <el-table-column prop="snapshot" label="内容" /><el-table-column label="结论"
+              ><template #default="{ row }"
+                >{{ ['待审核', '已通过', '已驳回'][row.auditStatus] }} {{ row.auditRemark }}</template
+              ></el-table-column
+            >
+            <el-table-column label="操作"
+              ><template #default="{ row }"
+                ><el-button v-if="row.auditStatus !== 1" :disabled="busy" @click="decide(row, 1)">通过</el-button
+                ><el-button v-if="row.auditStatus !== 2" :disabled="busy" @click="decide(row, 2)">驳回</el-button></template
+              ></el-table-column
+            >
+          </el-table>
+          <el-pagination
+            v-if="(queue.data.value?.total || 0) > 10"
+            v-model:current-page="page"
+            :page-size="10"
+            :total="queue.data.value?.total"
+            layout="prev, pager, next"
+          />
+        </el-tab-pane>
+        <el-tab-pane label="平台公告" name="notices">
+          <el-form label-position="top" @submit.prevent="submitNotice">
+            <el-form-item label="公告标题"><el-input v-model="title" maxlength="128" /></el-form-item>
+            <el-form-item label="正文"><el-input v-model="content" type="textarea" :rows="3" /></el-form-item>
+            <el-checkbox v-model="publish">立即发布</el-checkbox>
+            <el-button
+              type="primary"
+              native-type="submit"
+              :loading="busy"
+              :disabled="!title.trim() || !content.trim()"
+              >{{ publish ? '发布公告' : '保存草稿' }}</el-button
+            >
+          </el-form>
+          <el-alert
+            v-if="announcements.error.value"
+            :title="errText(announcements.error.value)"
+            type="error"
+          />
+          <article v-for="item in announcements.data.value" :key="item.id">
+            <h3>
+              {{ item.title }} <small>{{ item.publishStatus ? '已发布' : '草稿' }}</small>
+            </h3>
+            <p>{{ item.content }}</p>
+          </article>
+        </el-tab-pane>
+        <el-tab-pane label="数据统计" name="stats" lazy>
+          <AdminStatsPanel />
+        </el-tab-pane>
+      </el-tabs>
     </section>
   </div>
 </template>

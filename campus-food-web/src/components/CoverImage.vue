@@ -6,6 +6,10 @@ const props = defineProps<{
   alt: string;
   seed?: string | number;
   emoji?: string;
+  /** 传入后允许点击封面打开大图查看器 */
+  previewSrcList?: string[];
+  /** 当前封面在大图列表中的下标 */
+  previewIndex?: number;
 }>();
 
 const EMOJIS = ['🍜', '🍚', '🍗', '🍔', '🍕', '🥘', '🍱', '🌮', '🍰', '🧋', '🍢', '🥗'];
@@ -33,6 +37,17 @@ function hashText(text: string): number {
   return hash;
 }
 
+// 菜单内置图跟随前端版本发布，上传图片继续使用服务端返回的 URL。
+const menuPhotos = import.meta.glob('../../../user-service/src/main/resources/seed-uploads/demo/{food*,banner1}.jpg', {
+  eager: true,
+  import: 'default',
+  query: '?url',
+}) as Record<string, string>;
+const photoUrls = Object.fromEntries(
+  Object.entries(menuPhotos).map(([path, url]) => ['/uploads/demo/' + path.split('/').pop(), url]),
+);
+const imageSrc = computed(() => props.src && (photoUrls[props.src] ?? props.src));
+
 const key = computed(() => String(props.seed ?? props.alt ?? 'food'));
 const hue = computed(() => HUES[hashText(key.value) % HUES.length]);
 const emoji = computed(() => {
@@ -47,7 +62,16 @@ const fallbackStyle = computed(() => ({
 </script>
 
 <template>
-  <el-image v-if="src" :src="src" :alt="alt" fit="cover" class="cover-image">
+  <el-image
+    v-if="imageSrc"
+    :src="imageSrc"
+    :alt="alt"
+    fit="cover"
+    class="cover-image"
+    :preview-src-list="previewSrcList"
+    :initial-index="previewIndex"
+    preview-teleported
+  >
     <template #error>
       <div class="cover-fallback" :style="fallbackStyle">
         <span>{{ emoji }}</span>

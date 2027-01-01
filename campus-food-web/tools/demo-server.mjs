@@ -8,12 +8,14 @@
  * 真实联调请启动 Java 网关，不要用本文件代替后端。
  */
 import http from 'node:http';
+import { randomInt } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
+const registrationCodes = new Map();
 const PORT = Number(process.argv[2] || 4173);
 
 /* ------------------------------ 工具 ------------------------------ */
@@ -1243,6 +1245,18 @@ async function handleApi(req, res, url) {
 
   /* -------- 认证 -------- */
 
+  if (pathname === '/auth/code' && method === 'POST') {
+    const target = String(body.target ?? '').trim().toLowerCase();
+    if (!target || body.scene !== 'REGISTER') return fail(res, 400, '注册验证码参数错误');
+    const now = Date.now();
+    const previous = registrationCodes.get(target);
+    if (previous && now - previous.sentAt < 60000) return fail(res, 400, '请稍后重新获取验证码');
+    const code = String(randomInt(1000000)).padStart(6, '0');
+    registrationCodes.set(target, { code, sentAt: now });
+    console.log('[demo] 注册验证码', target, code);
+    return ok(res, { expireIn: 300, resendAfter: 60, demo: true });
+  }
+
   if (pathname === '/auth/register' && method === 'POST') {
     const nickname = String(body.nickname ?? '').trim();
     const phone = String(body.phone ?? '').trim();
@@ -1253,6 +1267,12 @@ async function handleApi(req, res, url) {
     if (users.some((entry) => (phone && entry.phone === phone) || (email && entry.email === email))) {
       return fail(res, 400, '手机号或邮箱已被注册');
     }
+    const target = phone || email.toLowerCase();
+    const expected = registrationCodes.get(target);
+    if (!expected || expected.code !== body.code || Date.now() - expected.sentAt >= 300000) {
+      return fail(res, 400, '验证码无效或已过期');
+    }
+    registrationCodes.delete(target);
     const id = Math.max(...users.map((entry) => entry.id)) + 1;
     const created = {
       id,
@@ -1318,6 +1338,12 @@ async function handleApi(req, res, url) {
     }
     return ok(res, profileVO(user));
   }
+
+  if (pathname === '/user/favorites/status' && method === 'GET') {
+    if (!requireUser()) return;
+    return ok(res, favorites.some(item => item.userId === user.id && item.targetType === Number(query.targetType) && item.targetId === Number(query.targetId)));
+  }
+  if (method === 'GET' && ['/user/notices', '/food/banners', '/food/campaigns'].includes(pathname)) return ok(res, []);
 
   if (pathname === '/user/favorites' && method === 'GET') {
     if (!requireUser()) return;
@@ -1432,6 +1458,7 @@ async function handleApi(req, res, url) {
   if (pathname === '/food/list' && method === 'GET') {
     let list = foods.filter((food) => food.status === 1);
     if (query.categoryId) list = list.filter((food) => food.categoryId === Number(query.categoryId));
+    if (query.merchantId) list = list.filter((food) => food.merchantId === Number(query.merchantId));
     if (query.campusArea) list = list.filter((food) => food.campusArea === query.campusArea);
     list = list.slice().sort((a, b) => b.salesCount - a.salesCount);
     return ok(res, paginate(list.map(foodVO), query.page, query.size));

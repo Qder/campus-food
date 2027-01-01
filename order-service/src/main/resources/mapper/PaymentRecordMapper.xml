@@ -12,12 +12,11 @@
         )
     </insert>
 
-    <select id="selectLatestByOrderId" resultType="com.campus.food.campusfood.entity.PaymentRecord">
-        SELECT id, order_id, order_no, pay_channel, trade_no, amount, status, callback_raw, paid_at, created_at
-        FROM payment_record
+    <update id="updateStatusByOrderId">
+        UPDATE payment_record
+        SET status = #{status}
         WHERE order_id = #{orderId}
-        ORDER BY id DESC
-        LIMIT 1
-    </select>
+          AND status = 1
+    </update>
 
 </mapper>

@@ -14,6 +14,7 @@ export async function getCategories(): Promise<FoodCategoryVO[]> {
 }
 
 export async function listFoods(params: {
+  merchantId?: number;
   categoryId?: number;
   campusArea?: string;
   page?: number;

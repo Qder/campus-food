@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
 import { Search } from '@element-plus/icons-vue';
+import { ElMessage, ElMessageBox } from 'element-plus';
+import { setUserStatus } from '@/api/community';
 import { listUsers } from '@/api/admin';
 import { errText } from '@/api/http';
 import type { PageVO, UserListVO } from '@/types';
@@ -14,10 +16,21 @@ const size = 10;
 const data = ref<PageVO<UserListVO>>();
 const loading = ref(true);
 const error = ref<unknown>();
+const avatarFailed = ref<Record<number, boolean>>({});
+
+const ROLE_HINTS: Record<number, string> = {
+  1: '学生：普通用户身份，可提交商家入驻申请。',
+  2: '商家：当前生效身份。学生入驻审核通过后，角色自动由学生转为商家。',
+  3: '管理员：平台管理身份。',
+};
+function roleHint(roleId: number) {
+  return ROLE_HINTS[roleId] ?? '当前生效身份。';
+}
 
 async function load() {
   loading.value = true;
   error.value = undefined;
+  avatarFailed.value = {};
   try {
     data.value = await listUsers({
       keyword: keyword.value.trim() || undefined,
@@ -45,6 +58,21 @@ function reset() {
   if (page.value !== 1) page.value = 1;
   else void load();
 }
+const updating = ref<number | null>(null);
+async function changeStatus(row: UserListVO) {
+  const ban = row.status === 1;
+  let reason = '';
+  try {
+    if (ban) {
+      const result = await ElMessageBox.prompt('请填写封禁原因', '封禁 ' + row.nickname, { inputPattern: /\S/, inputErrorMessage: '请填写原因' });
+      reason = result.value.trim();
+    } else await ElMessageBox.confirm('恢复 ' + row.nickname + ' 的账号？', '恢复账号');
+  } catch { return; }
+  updating.value = row.id;
+  try { await setUserStatus(row.id, ban ? 0 : 1, reason); await load(); ElMessage.success('账号状态已更新'); }
+  catch (e) { ElMessage.error(errText(e)); }
+  finally { updating.value = null; }
+}
 </script>
 
 <template>
@@ -52,7 +80,7 @@ function reset() {
     <PageHeader
       eyebrow="ADMIN"
       title="用户管理"
-      description="查看平台用户，支持按昵称 / 手机号 / 邮箱搜索和按状态筛选；封禁接口还没做，先占位。"
+      description="查看平台用户，支持按昵称 / 手机号 / 邮箱搜索和按状态筛选。"
     />
 
     <div class="card admin-search">
@@ -85,7 +113,15 @@ function reset() {
         <el-table-column label="昵称" min-width="150">
           <template #default="{ row }">
             <div style="display: flex; align-items: center; gap: 9px">
-              <span class="avatar-initial" style="width: 30px; height: 30px; font-size: 12px">
+              <img
+                v-if="row.avatarUrl && !avatarFailed[row.id]"
+                :src="row.avatarUrl"
+                :alt="row.nickname"
+                class="avatar-photo"
+                style="width: 30px; height: 30px; object-fit: cover"
+                @error="avatarFailed[row.id] = true"
+              />
+              <span v-else class="avatar-initial" style="width: 30px; height: 30px; font-size: 12px">
                 {{ row.nickname.slice(0, 1) }}
               </span>
               <strong style="font-size: 13px">{{ row.nickname }}</strong>
@@ -100,7 +136,9 @@ function reset() {
         </el-table-column>
         <el-table-column label="角色" width="100">
           <template #default="{ row }">
-            <StatusTag kind="role" :value="row.roleId" />
+            <el-tooltip :content="roleHint(row.roleId)" placement="top" :show-after="200">
+              <StatusTag kind="role" :value="row.roleId" />
+            </el-tooltip>
           </template>
         </el-table-column>
         <el-table-column label="状态" width="100">
@@ -112,13 +150,7 @@ function reset() {
         </el-table-column>
         <el-table-column label="操作" width="120" fixed="right">
           <template #default="{ row }">
-            <el-tooltip content="封禁 / 恢复接口还没做" placement="top">
-              <span>
-                <el-button link type="danger" size="small" disabled>
-                  {{ row.status === 1 ? '封禁' : '恢复' }}
-                </el-button>
-              </span>
-            </el-tooltip>
+            <el-button link :type="row.status === 1 ? 'danger' : 'primary'" :loading="updating === row.id" @click="changeStatus(row)">{{ row.status === 1 ? '封禁' : '恢复' }}</el-button>
           </template>
         </el-table-column>
         <template #empty>

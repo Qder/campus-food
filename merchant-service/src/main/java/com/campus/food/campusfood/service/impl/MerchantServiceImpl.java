@@ -23,9 +23,6 @@ import java.util.List;
 @Service
 public class MerchantServiceImpl implements MerchantService {
 
-    /** 经营状态：营业。用户端只展示审核通过且营业中的店 */
-    private static final int STATUS_OPEN = 1;
-
     @Autowired
     private MerchantMapper merchantMapper;
 
@@ -39,15 +36,14 @@ public class MerchantServiceImpl implements MerchantService {
         merchant.setCreatedAt(now);
         merchant.setUpdatedAt(now);
         merchant.setOwnerUserId(requireCurrentUserId());
-        if (merchant.getAuditStatus() == null) {
-            merchant.setAuditStatus(MerchantAuditStatus.PENDING.getCode());
-        }
-        if (merchant.getStatus() == null) {
-            merchant.setStatus(0);
-        }
-        if (merchant.getDeleted() == null) {
-            merchant.setDeleted(0);
-        }
+        // 入驻申请只能由管理员审批，忽略客户端提交的审核/营业/归属字段。
+        merchant.setAuditStatus(MerchantAuditStatus.PENDING.getCode());
+        merchant.setAuditRemark(null);
+        merchant.setAuditedAt(null);
+        merchant.setAuditedBy(null);
+        merchant.setStatus(0);
+        merchant.setSettledAt(null);
+        merchant.setDeleted(0);
         int rows = merchantMapper.insert(merchant);
         if (rows <= 0) {
             throw new BizException("入驻申请失败");
@@ -69,9 +65,7 @@ public class MerchantServiceImpl implements MerchantService {
         return rows;
     }
 
-    /** {@inheritDoc} */
-    @Override
-    public List<Merchant> selectByOwnerUserId(Long ownerUserId) {
+    private List<Merchant> selectByOwnerUserId(Long ownerUserId) {
         if (ownerUserId == null) {
             return Collections.emptyList();
         }
@@ -93,12 +87,16 @@ public class MerchantServiceImpl implements MerchantService {
         if (id == null) {
             return null;
         }
-        return merchantMapper.selectById(id);
+        // 用户端店铺详情只返回审核通过且营业中的店铺，登录与否口径一致。
+        return merchantMapper.selectPublicShops(id).stream().findFirst().orElse(null);
     }
 
     /** {@inheritDoc} */
     @Override
     public List<Merchant> selectAll() {
+        if (UserContext.getUserId() == null) {
+            return merchantMapper.selectPublicShops(null);
+        }
         List<Merchant> list = merchantMapper.selectAll();
         return list != null ? list : Collections.emptyList();
     }
@@ -110,28 +108,27 @@ public class MerchantServiceImpl implements MerchantService {
             throw new BizException("店铺 ID 不能为空");
         }
         requireOwnedMerchant(merchant.getId());
-        int rows = merchantMapper.update(merchant);
+        // 店主只能修改店铺资料与营业状态，不能通过请求体改写审核结论、归属或删除标记。
+        Merchant patch = new Merchant();
+        patch.setId(merchant.getId());
+        patch.setShopName(merchant.getShopName());
+        patch.setCampusArea(merchant.getCampusArea());
+        patch.setAddress(merchant.getAddress());
+        patch.setContactPhone(merchant.getContactPhone());
+        patch.setLogoUrl(merchant.getLogoUrl());
+        patch.setDescription(merchant.getDescription());
+        patch.setLicenseImgUrl(merchant.getLicenseImgUrl());
+        if (merchant.getStatus() != null) {
+            if (merchant.getStatus() != 0 && merchant.getStatus() != 1) {
+                throw new BizException("营业状态取值不合法");
+            }
+            patch.setStatus(merchant.getStatus());
+        }
+        int rows = merchantMapper.update(patch);
         if (rows <= 0) {
             throw new BizException("更新失败");
         }
         return rows;
-    }
-
-    /** {@inheritDoc} */
-    @Override
-    public Merchant getVisibleById(Long id) {
-        if (id == null) {
-            throw new BizException("店铺 ID 不能为空");
-        }
-        Merchant merchant = merchantMapper.selectById(id);
-        if (merchant == null) {
-            throw new BizException("店铺不存在");
-        }
-        if (!Integer.valueOf(MerchantAuditStatus.APPROVED.getCode()).equals(merchant.getAuditStatus())
-                || !Integer.valueOf(STATUS_OPEN).equals(merchant.getStatus())) {
-            throw new BizException("店铺未营业或不可查看");
-        }
-        return merchant;
     }
 
     /** {@inheritDoc} */

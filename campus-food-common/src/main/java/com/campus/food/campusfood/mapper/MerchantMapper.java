@@ -39,6 +39,9 @@ public interface MerchantMapper {
      */
     List<Merchant> selectAll();
 
+    /** 游客可见的营业店铺，只读取展示字段。 */
+    List<Merchant> selectPublicShops(@Param("id") Long id);
+
     /**
      * 按主键更新店铺（动态 SQL，仅更新非 null 字段）。
      *

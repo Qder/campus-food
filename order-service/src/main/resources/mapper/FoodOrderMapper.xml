@@ -30,17 +30,40 @@
         WHERE id = #{id}
     </select>
 
-    <update id="updateStatus" parameterType="com.campus.food.campusfood.entity.FoodOrder">
+    <!-- 只有 PAID 可以取消，带状态条件防重复取消 -->
+    <update id="cancelIfPaid">
         UPDATE food_order
-        <set>
-            <if test="status != null">status = #{status},</if>
-            <if test="paidAt != null">paid_at = #{paidAt},</if>
-            <if test="acceptedAt != null">accepted_at = #{acceptedAt},</if>
-            <if test="completedAt != null">completed_at = #{completedAt},</if>
-            <if test="cancelledAt != null">cancelled_at = #{cancelledAt},</if>
-            <if test="cancelReason != null">cancel_reason = #{cancelReason},</if>
-        </set>
+        SET status = 'CANCELLED',
+            cancel_reason = #{reason},
+            cancelled_at = #{cancelledAt}
         WHERE id = #{id}
+          AND status = 'PAID'
+    </update>
+
+    <select id="countActiveCampaignOrders" resultType="int">
+        SELECT COUNT(*)
+        FROM food_order
+        WHERE campaign_id = #{campaignId}
+          AND user_id = #{userId}
+          AND status IN ('PAID', 'ACCEPTED', 'COMPLETED')
+    </select>
+
+    <!-- 只有 PAID 可以接单 -->
+    <update id="acceptIfPaid">
+        UPDATE food_order
+        SET status = 'ACCEPTED',
+            accepted_at = #{acceptedAt}
+        WHERE id = #{id}
+          AND status = 'PAID'
+    </update>
+
+    <!-- 只有 ACCEPTED 可以完成 -->
+    <update id="completeIfAccepted">
+        UPDATE food_order
+        SET status = 'COMPLETED',
+            completed_at = #{completedAt}
+        WHERE id = #{id}
+          AND status = 'ACCEPTED'
     </update>
 
     <select id="countByUserId" resultType="int">
@@ -48,7 +71,10 @@
         FROM food_order
         WHERE user_id = #{userId}
         <if test="status != null and status != ''">
-            AND status = #{status}
+            <choose>
+                <when test='status == "ONGOING"'>AND status IN ('PAID', 'ACCEPTED')</when>
+                <otherwise>AND status = #{status}</otherwise>
+            </choose>
         </if>
     </select>
 
@@ -58,26 +84,35 @@
         FROM food_order
         WHERE user_id = #{userId}
         <if test="status != null and status != ''">
-            AND status = #{status}
+            <choose>
+                <when test='status == "ONGOING"'>AND status IN ('PAID', 'ACCEPTED')</when>
+                <otherwise>AND status = #{status}</otherwise>
+            </choose>
         </if>
         ORDER BY created_at DESC
         LIMIT #{offset}, #{size}
     </select>
 
-    <select id="countByMerchantId" resultType="int">
+    <select id="countByMerchantIds" resultType="int">
         SELECT COUNT(*)
         FROM food_order
-        WHERE merchant_id = #{merchantId}
+        WHERE merchant_id IN
+        <foreach collection="merchantIds" item="merchantId" separator="," open="(" close=")">
+            #{merchantId}
+        </foreach>
         <if test="status != null and status != ''">
             AND status = #{status}
         </if>
     </select>
 
-    <select id="selectByMerchantId" resultType="com.campus.food.campusfood.entity.FoodOrder">
+    <select id="selectByMerchantIds" resultType="com.campus.food.campusfood.entity.FoodOrder">
         SELECT
         <include refid="Base_Column_List"/>
         FROM food_order
-        WHERE merchant_id = #{merchantId}
+        WHERE merchant_id IN
+        <foreach collection="merchantIds" item="merchantId" separator="," open="(" close=")">
+            #{merchantId}
+        </foreach>
         <if test="status != null and status != ''">
             AND status = #{status}
         </if>

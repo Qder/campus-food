@@ -13,24 +13,6 @@
         VALUES (#{userId}, #{content}, #{foodId}, #{imageUrls}, #{privacy}, #{likeCount})
     </insert>
 
-    <update id="update" parameterType="com.campus.food.campusfood.entity.UserFeedPost">
-        UPDATE user_feed_post
-        <set>
-            <if test="userId != null">user_id = #{userId},</if>
-            <if test="content != null">content = #{content},</if>
-            <if test="foodId != null">food_id = #{foodId},</if>
-            <if test="imageUrls != null">image_urls = #{imageUrls},</if>
-            <if test="privacy != null">privacy = #{privacy},</if>
-            <if test="likeCount != null">like_count = #{likeCount},</if>
-        </set>
-        WHERE id = #{id}
-    </update>
-
-    <delete id="delete">
-        DELETE FROM user_feed_post
-        WHERE id = #{id}
-    </delete>
-
     <delete id="deleteByIdAndUserId">
         DELETE FROM user_feed_post
         WHERE id = #{id}
@@ -44,18 +26,11 @@
         WHERE id = #{id}
     </select>
 
-    <select id="selectByUserId" resultType="com.campus.food.campusfood.entity.UserFeedPost">
-        SELECT
-        <include refid="Base_Column_List"/>
-        FROM user_feed_post
-        WHERE user_id = #{userId}
-        ORDER BY created_at DESC, id DESC
-    </select>
-
     <select id="countByUserId" resultType="int">
         SELECT COUNT(*)
         FROM user_feed_post
         WHERE user_id = #{userId}
+          AND audit_status = 1
     </select>
 
     <select id="selectPageByUserId" resultType="com.campus.food.campusfood.entity.UserFeedPost">
@@ -63,6 +38,7 @@
         <include refid="Base_Column_List"/>
         FROM user_feed_post
         WHERE user_id = #{userId}
+          AND audit_status = 1
         ORDER BY created_at DESC, id DESC
         LIMIT #{offset}, #{size}
     </select>
@@ -71,6 +47,7 @@
         SELECT COUNT(*)
         FROM user_feed_post
         WHERE privacy = 1
+          AND audit_status = 1
           AND user_id IN
         <foreach collection="userIds" item="userId" separator="," open="(" close=")">
             #{userId}
@@ -82,6 +59,7 @@
         <include refid="Base_Column_List"/>
         FROM user_feed_post
         WHERE privacy = 1
+          AND audit_status = 1
           AND user_id IN
         <foreach collection="userIds" item="userId" separator="," open="(" close=")">
             #{userId}
@@ -90,21 +68,10 @@
         LIMIT #{offset}, #{size}
     </select>
 
-    <select id="selectAll" resultType="com.campus.food.campusfood.entity.UserFeedPost">
-        SELECT
-        <include refid="Base_Column_List"/>
-        FROM user_feed_post
-        ORDER BY created_at DESC, id DESC
-    </select>
-
-    <select id="selectByIds" resultType="com.campus.food.campusfood.entity.UserFeedPost">
-        SELECT
-        <include refid="Base_Column_List"/>
-        FROM user_feed_post
-        WHERE id IN
-        <foreach collection="ids" item="id" separator="," open="(" close=")">
-            #{id}
-        </foreach>
-    </select>
+    <update id="updateAuditStatus">
+        UPDATE user_feed_post
+        SET audit_status = #{auditStatus}
+        WHERE id = #{id}
+    </update>
 
 </mapper>

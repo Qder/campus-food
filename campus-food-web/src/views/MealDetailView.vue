@@ -54,7 +54,11 @@ const canQuit = computed(
 const canCancel = computed(
   () => Boolean(meal.value?.isCreator) && [0, 1].includes(meal.value?.status ?? -1),
 );
-const canFeedback = computed(() => [2, 3].includes(meal.value?.status ?? -1));
+const cancelled = computed(() => meal.value?.status === 4);
+const canReadFeedback = computed(
+  () => Boolean(auth.user && meal.value?.joined) && [2, 3].includes(meal.value?.status ?? -1),
+);
+const canFeedback = computed(() => canReadFeedback.value && [2, 3].includes(meal.value?.status ?? -1));
 
 async function loadMembers() {
   try {
@@ -79,7 +83,13 @@ async function loadMeal() {
   error.value = undefined;
   try {
     meal.value = await getMealActivity(activityId.value);
-    await Promise.all([loadMembers(), loadFeedback()]);
+    members.value = [];
+    feedback.value = [];
+    feedbackError.value = undefined;
+    await Promise.all([
+      auth.user && meal.value.isCreator ? loadMembers() : undefined,
+      canReadFeedback.value ? loadFeedback() : undefined,
+    ]);
   } catch (err) {
     error.value = err;
   } finally {
@@ -135,13 +145,17 @@ async function quit() {
 async function cancelActivity() {
   let reason = '';
   try {
-    const result = await ElMessageBox.prompt('取消后活动不再展示，可以留个原因告诉已报名的同学。', '取消拼单', {
-      type: 'warning',
-      confirmButtonText: '确认取消',
-      cancelButtonText: '不取消',
-      inputPlaceholder: '如：人数不够（选填）',
-      inputValue: '',
-    });
+    const result = await ElMessageBox.prompt(
+      '取消后活动会保留只读页面，原因会展示给查看者；取消不可恢复。',
+      '取消拼单',
+      {
+        type: 'warning',
+        confirmButtonText: '确认取消',
+        cancelButtonText: '不取消',
+        inputPlaceholder: '如：人数不够（选填）',
+        inputValue: '',
+      },
+    );
     reason = result.value ?? '';
   } catch {
     return;
@@ -321,13 +335,17 @@ async function sendFeedback() {
             </div>
 
             <el-alert
-              v-if="meal.status === 4"
+              v-if="cancelled"
               type="info"
               :closable="false"
               show-icon
               title="这个活动已经取消了"
               style="margin-top: 16px"
-            />
+            >
+              <p v-if="meal.cancelReason">原因：{{ meal.cancelReason }}</p>
+              <p v-if="meal.cancelledAt">取消时间：{{ formatDateTime(meal.cancelledAt) }}</p>
+              <p>活动已取消，报名、退出与评价均不可用。</p>
+            </el-alert>
             <el-alert
               v-else-if="meal.status === 1 && !meal.joined"
               type="warning"
@@ -401,7 +419,7 @@ async function sendFeedback() {
                   </span>
                 </div>
                 <el-button
-                  v-if="meal.isCreator && member.userId !== auth.user?.id && member.status === 1"
+                  v-if="!cancelled && meal.isCreator && member.userId !== auth.user?.id && member.status === 1"
                   text
                   type="danger"
                   size="small"
@@ -423,7 +441,7 @@ async function sendFeedback() {
         </aside>
       </div>
 
-      <section class="card card--pad feedback-section">
+      <section v-if="!cancelled" class="card card--pad feedback-section">
         <div class="section-head" style="margin-bottom: 14px">
           <div>
             <span class="section-head__eyebrow">FEEDBACK</span>
@@ -435,7 +453,7 @@ async function sendFeedback() {
           </el-button>
         </div>
 
-        <div v-if="feedbackError" class="muted" style="font-size: 12.5px">
+        <div v-if="!canReadFeedback || feedbackError" class="muted" style="font-size: 12.5px">
           只有参加过活动的人可以查看反馈。
         </div>
         <el-empty v-else-if="!feedback.length" description="还没有反馈，活动结束后来说两句吧" :image-size="72" />

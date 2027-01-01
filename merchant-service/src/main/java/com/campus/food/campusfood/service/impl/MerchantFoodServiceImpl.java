@@ -12,6 +12,7 @@ import com.campus.food.campusfood.common.UserContext;
 import com.campus.food.campusfood.dto.CreateReplyDTO;
 import com.campus.food.campusfood.dto.MerchantFoodSaveDTO;
 import com.campus.food.campusfood.entity.FoodItem;
+import com.campus.food.campusfood.entity.ContentAudit;
 import com.campus.food.campusfood.entity.Merchant;
 import com.campus.food.campusfood.entity.ReviewImage;
 import com.campus.food.campusfood.entity.ReviewReply;
@@ -20,6 +21,7 @@ import com.campus.food.campusfood.enums.MerchantAuditStatus;
 import com.campus.food.campusfood.exception.BizException;
 import com.campus.food.campusfood.mapper.FoodItemMapper;
 import com.campus.food.campusfood.mapper.FoodReviewMapper;
+import com.campus.food.campusfood.mapper.ContentAuditMapper;
 import com.campus.food.campusfood.mapper.MerchantMapper;
 import com.campus.food.campusfood.mapper.ReviewImageMapper;
 import com.campus.food.campusfood.mapper.ReviewReplyMapper;
@@ -61,6 +63,9 @@ public class MerchantFoodServiceImpl implements MerchantFoodService {
 
     @Autowired
     private ReviewReplyMapper reviewReplyMapper;
+
+    @Autowired
+    private ContentAuditMapper contentAuditMapper;
 
     @Autowired
     private ReviewImageMapper reviewImageMapper;
@@ -175,7 +180,7 @@ public class MerchantFoodServiceImpl implements MerchantFoodService {
         int total = foodItemMapper.countByOwnerUserId(curUserId, merchantId, status, categoryId);
         List<FoodItemVO> list = total == 0
                 ? List.of()
-                : foodItemMapper.selectByOwnerUserId(curUserId, merchantId, status, categoryId, (p - 1) * s, s);
+                : foodItemMapper.selectByOwnerUserId(curUserId, merchantId, status, categoryId, com.campus.food.campusfood.util.PageUtils.offset(p, s), s);
 
         PageVO<FoodItemVO> vo = new PageVO<>();
         vo.setTotal(total);
@@ -244,8 +249,6 @@ public class MerchantFoodServiceImpl implements MerchantFoodService {
         vo.setStatus(item.getStatus());
         vo.setTasteTags(item.getTasteTags());
         vo.setIngredients(item.getIngredients());
-        vo.setCampusArea(merchant.getCampusArea());
-        vo.setShopName(merchant.getShopName());
         return vo;
     }
 
@@ -264,7 +267,7 @@ public class MerchantFoodServiceImpl implements MerchantFoodService {
         int total = foodReviewMapper.countVisibleByFoodId(foodId);
         List<FoodReviewVO> list = total == 0
                 ? List.of()
-                : foodReviewMapper.selectVisibleByFoodId(foodId, (p - 1) * s, s);
+                : foodReviewMapper.selectVisibleByFoodId(foodId, com.campus.food.campusfood.util.PageUtils.offset(p, s), s);
 
         PageVO<FoodReviewVO> vo = new PageVO<>();
         vo.setTotal(total);
@@ -317,6 +320,16 @@ public class MerchantFoodServiceImpl implements MerchantFoodService {
             reply.setAuditStatus(AUDIT_PASS);
             reply.setCreatedAt(now);
             reviewReplyMapper.insert(reply);
+
+            ContentAudit replyTicket = new ContentAudit();
+            replyTicket.setContentType("REPLY");
+            replyTicket.setContentId(reply.getId());
+            replyTicket.setSubmitUid(curUserId);
+            replyTicket.setTitle("商家回复");
+            replyTicket.setSnapshot(content);
+            replyTicket.setStatus(0);
+            replyTicket.setCreatedAt(now);
+            contentAuditMapper.insert(replyTicket);
         }
 
         review.setMerchantReply(content);
@@ -332,23 +345,7 @@ public class MerchantFoodServiceImpl implements MerchantFoodService {
     /** {@inheritDoc} */
     @Override
     public FoodItemVO getFoodDetail(Long id) {
-        FoodItem foodItem = requireOwnedFoodDetail(id);
-        return toFoodItemVo(foodItem, null);
-    }
-
-    /** 美食存在且属于当前用户的店。 */
-    private FoodItem requireOwnedFoodDetail(Long id) {
-        if (id == null) {
-            throw new BizException("美食 ID 不能为空");
-        }
-        Long curUserId = requireMerchantUserId();
-        FoodItem foodItem = foodItemMapper.selectById(id);
-        if (foodItem == null) {
-            throw new BizException("美食不存在");
-        }
-        if (foodItem == null || !curUserId.equals(foodItem.getMerchantId())) {
-            throw new BizException("您没有权限操作");
-        }
-        return foodItem;
+        FoodItem foodItem = requireOwnedFood(id);
+        return toFoodItemVo(foodItem, merchantMapper.selectById(foodItem.getMerchantId()));
     }
 }

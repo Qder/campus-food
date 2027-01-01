@@ -43,7 +43,7 @@ public interface FoodService {
      * @return 上架美食分页结果
      * @throws com.campus.food.campusfood.exception.BizException 关键词传入空白串时
      */
-    PageVO<FoodItemVO> listFoods(Integer categoryId, String campusArea, String keyword,
+    PageVO<FoodItemVO> listFoods(Long merchantId, Integer categoryId, String campusArea, String keyword,
                                 Integer page, Integer size);
 
     /**

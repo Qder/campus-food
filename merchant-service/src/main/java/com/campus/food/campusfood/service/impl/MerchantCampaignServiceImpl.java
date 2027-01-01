@@ -7,11 +7,14 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import com.campus.food.campusfood.common.UserContext;
 import com.campus.food.campusfood.dto.CampaignSaveDTO;
+import com.campus.food.campusfood.dto.InboxCampaignDTO;
 import com.campus.food.campusfood.entity.CampaignStat;
 import com.campus.food.campusfood.entity.MarketingCampaign;
 import com.campus.food.campusfood.entity.Merchant;
@@ -19,12 +22,15 @@ import com.campus.food.campusfood.enums.CampaignStatus;
 import com.campus.food.campusfood.enums.CampaignType;
 import com.campus.food.campusfood.enums.MerchantAuditStatus;
 import com.campus.food.campusfood.exception.BizException;
+import com.campus.food.campusfood.feign.UserFeignClient;
 import com.campus.food.campusfood.mapper.CampaignStatMapper;
 import com.campus.food.campusfood.mapper.MarketingCampaignMapper;
 import com.campus.food.campusfood.mapper.MerchantMapper;
 import com.campus.food.campusfood.service.MerchantCampaignService;
 import com.campus.food.campusfood.vo.CampaignVO;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.campus.food.campusfood.entity.FullReductionRule;
+import com.campus.food.campusfood.entity.PercentageDiscountRule;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -37,6 +43,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  */
 @Service
 public class MerchantCampaignServiceImpl implements MerchantCampaignService {
+
+    private static final Logger log = LoggerFactory.getLogger(MerchantCampaignServiceImpl.class);
 
     /** 活动标题长度上限，与 marketing_campaign.title 列一致 */
     private static final int TITLE_MAX_LENGTH = 128;
@@ -53,6 +61,9 @@ public class MerchantCampaignServiceImpl implements MerchantCampaignService {
     @Autowired
     private MerchantMapper merchantMapper;
 
+    @Autowired
+    private UserFeignClient userFeignClient;
+
     /** {@inheritDoc} */
     @Override
     public CampaignVO create(CampaignSaveDTO dto) {
@@ -68,6 +79,7 @@ public class MerchantCampaignServiceImpl implements MerchantCampaignService {
         campaign.setUpdatedAt(now);
         marketingCampaignMapper.insert(campaign);
 
+        notifyCampaignUsers(shop, campaign);
         CampaignVO vo = toVo(campaign, shop);
         fillStats(vo, null);
         return vo;
@@ -153,6 +165,21 @@ public class MerchantCampaignServiceImpl implements MerchantCampaignService {
         marketingCampaignMapper.updateStatusById(id, CampaignStatus.OFFLINE.getCode());
     }
 
+    /**
+     * 新活动创建后通知收藏/关注该店铺的用户；通知失败不影响活动创建。
+     *
+     * @param shop     活动所属店铺
+     * @param campaign 刚创建的活动
+     */
+    private void notifyCampaignUsers(Merchant shop, MarketingCampaign campaign) {
+        try {
+            userFeignClient.notifyCampaign(new InboxCampaignDTO(
+                    shop.getId(), campaign.getId(), campaign.getTitle(), shop.getShopName()));
+        } catch (Exception e) {
+            log.warn("活动站内信发送失败, campaignId={}", campaign.getId(), e);
+        }
+    }
+
     /** 校验标题、类型、规则 JSON 与起止时间，任一不合法即中断。 */
     private void validate(CampaignSaveDTO dto, LocalDateTime now) {
         if (dto == null) {
@@ -179,6 +206,15 @@ public class MerchantCampaignServiceImpl implements MerchantCampaignService {
             }
         } catch (JsonProcessingException e) {
             throw new BizException("活动规则不是合法 JSON");
+        }
+        try {
+            if ("FULL_REDUCE".equals(dto.getCampaignType())) {
+                FullReductionRule.parse(ruleJson);
+            } else if ("DISCOUNT".equals(dto.getCampaignType())) {
+                PercentageDiscountRule.parse(ruleJson);
+            }
+        } catch (IllegalArgumentException e) {
+            throw new BizException(e.getMessage());
         }
         if (dto.getStartAt() == null || dto.getEndAt() == null) {
             throw new BizException("起止时间不能为空");

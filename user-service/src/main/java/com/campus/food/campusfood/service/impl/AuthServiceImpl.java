@@ -4,8 +4,10 @@ import com.campus.food.campusfood.dto.LoginDTO;
 import com.campus.food.campusfood.dto.RegisterDTO;
 import com.campus.food.campusfood.dto.SendCodeDTO;
 import com.campus.food.campusfood.entity.User;
+import com.campus.food.campusfood.entity.SysLoginLog;
 import com.campus.food.campusfood.exception.BizException;
 import com.campus.food.campusfood.mapper.UserMapper;
+import com.campus.food.campusfood.mapper.SysLoginLogMapper;
 import com.campus.food.campusfood.service.AuthService;
 import com.campus.food.campusfood.util.JwtUtil;
 import com.campus.food.campusfood.vo.LoginVO;
@@ -62,10 +64,16 @@ public class AuthServiceImpl implements AuthService {
     private UserMapper sysUserMapper;
 
     @Autowired
+    private SysLoginLogMapper sysLoginLogMapper;
+
+    @Autowired
     private BCryptPasswordEncoder encoder;
 
     @Autowired
     private JwtUtil jwtUtil;
+
+    @Autowired
+    private VerificationDelivery delivery;
 
     @Autowired
     private StringRedisTemplate stringRedisTemplate;
@@ -187,13 +195,34 @@ public class AuthServiceImpl implements AuthService {
 
         user.setLastLoginAt(LocalDateTime.now());
         sysUserMapper.updateLastLoginAt(user.getId(), user.getLastLoginAt());
+        recordLogin(user.getId(), "PASSWORD");
 
         LoginVO vo = new LoginVO();
         vo.setId(user.getId());
         vo.setNickname(user.getNickname());
+        vo.setAvatarUrl(user.getAvatarUrl());
         vo.setRoleId(user.getRoleId());
         vo.setToken(jwtUtil.generateToken(user.getId(), user.getRoleId()));
         return vo;
+    }
+
+    /**
+     * 写登录日志；日志失败不影响登录。
+     *
+     * @param userId    用户 ID
+     * @param loginType 登录方式
+     */
+    private void recordLogin(Long userId, String loginType) {
+        try {
+            SysLoginLog row = new SysLoginLog();
+            row.setUserId(userId);
+            row.setLoginType(loginType);
+            row.setSuccess(1);
+            row.setCreatedAt(LocalDateTime.now());
+            sysLoginLogMapper.insert(row);
+        } catch (Exception e) {
+            log.warn("写登录日志失败, userId={}", userId, e);
+        }
     }
 
     @Override
@@ -238,9 +267,13 @@ public class AuthServiceImpl implements AuthService {
 
         String code = String.format("%06d", new SecureRandom().nextInt(1000000));
         String codeKey = String.format("auth:code:%s:%s:%s", scene, type, target);
-        stringRedisTemplate.opsForValue().set(codeKey, code, CODE_EXPIRE_SECONDS, TimeUnit.SECONDS);
-
-        log.info("验证码 target={}, code={}", target, code);
+        try {
+            stringRedisTemplate.opsForValue().set(codeKey, code, CODE_EXPIRE_SECONDS, TimeUnit.SECONDS);
+            delivery.send(type, target, code);
+        } catch (RuntimeException e) {
+            stringRedisTemplate.delete(java.util.List.of(codeKey, limitKey));
+            throw e;
+        }
 
         SendCodeVO vo = new SendCodeVO();
         vo.setExpireIn(CODE_EXPIRE_SECONDS);

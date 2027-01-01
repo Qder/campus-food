@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ImageUpload from '@/components/ImageUpload.vue';
 import { nextTick, onMounted, reactive, ref } from 'vue';
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus';
 import { Plus, Refresh } from '@element-plus/icons-vue';
@@ -38,6 +39,9 @@ const createForm = reactive({
 });
 
 const createRules: FormRules = {
+  logoUrl: [{ required: true, whitespace: true, message: '填写店铺 Logo 链接', trigger: 'blur' }],
+  licenseImgUrl: [{ required: true, whitespace: true, message: '填写执照图片链接', trigger: 'blur' }],
+  description: [{ required: true, whitespace: true, message: '填写店铺介绍', trigger: 'blur' }],
   ownerUserId: [{ required: true, message: '填写店主的用户 ID', trigger: 'change' }],
   shopName: [{ required: true, message: '填写店铺名称', trigger: 'blur' }],
   campusArea: [{ required: true, message: '填写所在区域', trigger: 'blur' }],
@@ -315,13 +319,15 @@ async function confirmCreate() {
         <el-form-item label="联系电话" prop="contactPhone">
           <el-input v-model="createForm.contactPhone" maxlength="11" />
         </el-form-item>
-        <el-form-item label="Logo 链接">
-          <el-input v-model="createForm.logoUrl" placeholder="https://…（选填）" />
+        <el-form-item label="Logo 链接" prop="logoUrl">
+          <el-input v-model="createForm.logoUrl" placeholder="填写图片地址" />
+          <ImageUpload biz-type="MERCHANT_LOGO" @uploaded="createForm.logoUrl = $event" />
         </el-form-item>
-        <el-form-item label="执照图片链接" class="span-2">
-          <el-input v-model="createForm.licenseImgUrl" placeholder="https://…（选填）" />
+        <el-form-item label="执照图片链接" prop="licenseImgUrl" class="span-2">
+          <el-input v-model="createForm.licenseImgUrl" placeholder="填写图片地址" />
+          <ImageUpload biz-type="LICENSE" @uploaded="createForm.licenseImgUrl = $event" />
         </el-form-item>
-        <el-form-item label="店铺介绍" class="span-2">
+        <el-form-item label="店铺介绍" prop="description" class="span-2">
           <el-input v-model="createForm.description" type="textarea" :rows="2" maxlength="200" />
         </el-form-item>
       </el-form>
